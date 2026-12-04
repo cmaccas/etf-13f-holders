@@ -147,10 +147,11 @@ def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None, _
 # Those are recognised from the issuer/class text filers report, kept as status "textetf",
 # and we try to find their ticker with OpenFIGI's name search (slow, rate-limited, cached).
 SEARCH_URL = "https://api.openfigi.com/v3/search"
-SEARCH_V = "2"  # bump to retry earlier unsuccessful searches after improving matching
+SEARCH_V = "3"  # bump to retry earlier unsuccessful searches after improving matching
 ETF_TEXT = re.compile(r"\bETFS?\b|\bETF TR|EXCHANGE TRADED|^ISHARES\b|^SPDR\b|SELECT SECTOR|^PROSHARES\b|^DIREXION\b|"
                       r"^INVESCO EXCH|^SCHWAB STRATEGIC|^WISDOMTREE\b|^GLOBAL X\b|^VANECK\b|^DIMENSIONAL ETF|"
                       r"^J P MORGAN EXCHANGE|^FIRST TR EXCHANGE")
+OPTION_TEXT = re.compile(r"\b(PUTS?|CALLS?)\b")
 _DROP = re.compile(r"\b(TR|TRUST|FDS|FD|FUNDS?|SER|SHS|SHARES|COM|ETF|ETFS|INC|II|III|THE)\b")
 
 
@@ -184,9 +185,15 @@ def search_ticker(query: str, hdr: dict) -> tuple[str, str] | None:
     exact = [h for h in hits if _norm(h.get("name", "")) == q]
     if len({h["ticker"] for h in exact}) == 1:
         return exact[0]["ticker"], exact[0]["name"]
-    pref = {h["ticker"]: h for h in hits if _norm(h.get("name", "")).startswith(q)}
-    if len(pref) == 1:
-        h = next(iter(pref.values()))
+    # OpenFIGI truncates names (~28 chars), so also accept its name being a cut-off start of ours.
+    # Either direction counts, but only when exactly one fund fits.
+    cand = {}
+    for h in hits:
+        n = _norm(h.get("name", ""))
+        if n.startswith(q) or (len(n) >= 15 and q.startswith(n)):
+            cand[h["ticker"]] = h
+    if len(cand) == 1:
+        h = next(iter(cand.values()))
         return h["ticker"], h["name"]
     return None
 

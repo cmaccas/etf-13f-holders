@@ -234,7 +234,8 @@ def extract(zip_path: Path, name: str, cache: dict) -> dict:
             m = cache.get(c)
             if not m or m.get("status") not in ("none", "textetf"):
                 continue
-            if figi.ETF_TEXT.search(desc) and not ETN_RX.search(desc):
+            if figi.ETF_TEXT.search(desc) and not ETN_RX.search(desc) and not figi.OPTION_TEXT.search(desc) \
+                    and desc.partition(" | ")[2].strip():
                 etf_votes[c] += n
                 if n > best.get(c, ("", 0))[1]:
                     best[c] = (desc, n)
@@ -380,6 +381,9 @@ def cmd_build(args) -> None:
         aggs.append(h.groupby(["CUSIP", "CIK", "period"], as_index=False)[["shares", "value"]].sum())
         log(f"  {n}: {len(h):,} rows")
     agg = pd.concat(aggs, ignore_index=True)
+    junk = {c for c in agg["CUSIP"].unique() if (cache.get(c) or {}).get("status") == "textetf" and not (cache.get(c) or {}).get("ticker")
+            and (figi.OPTION_TEXT.search((cache.get(c) or {}).get("name", "").upper()) or len(figi._norm(cache[c].get("name", "")).split()) < 2)}
+    agg = agg[~agg["CUSIP"].isin(junk)]
     tick = {c: (cache.get(c) or {}).get("ticker") or c for c in agg["CUSIP"].unique()}  # CUSIP if no ticker yet
     agg["ticker"] = agg["CUSIP"].map(tick)
     meta_cusips = agg.groupby("ticker")["CUSIP"].agg(lambda s: sorted(set(s))).to_dict()
