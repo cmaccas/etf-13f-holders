@@ -91,6 +91,13 @@ jobs:
       - name: Site size
         run: du -sh site site/data site/data/* | sort -h | tail -8
 
+      # Bust browser caches on every deploy (Pages serves assets with a 10-minute max-age)
+      - name: Stamp asset versions
+        run: |
+          v="${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
+          sed -i "s|src=\"app.js\"|src=\"app.js?v=$v\"|; s|href=\"style.css\"|href=\"style.css?v=$v\"|" site/index.html
+          grep -n "?v=" site/index.html
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
