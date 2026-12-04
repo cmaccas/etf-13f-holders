@@ -441,6 +441,65 @@ def cmd_find(args) -> None:
         td.cleanup()
 
 
+def cmd_explore(args) -> None:
+    """Measure the ETF universe in one data set: map every CUSIP through OpenFIGI and
+    report how instruments are labelled and how many 13F rows each label covers."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import figi
+
+    cache_path = Path(args.cache)
+    cache = figi.load_cache(cache_path)
+    with tempfile.TemporaryDirectory() as td:
+        zp = Path(args.zip) if args.zip else Path(td) / "d.zip"
+        if not args.zip and not download(args.dataset, zp):
+            raise SystemExit(f"{args.dataset} not available")
+        rows: Counter = Counter()
+        holders: dict[str, set] = defaultdict(set)
+        desc: dict[str, Counter] = defaultdict(Counter)
+        with zipfile.ZipFile(zp) as zf:
+            for chunk in read_table(zf, "INFOTABLE", usecols=["ACCESSION_NUMBER", "CUSIP", "NAMEOFISSUER", "TITLEOFCLASS", "PUTCALL"], chunksize=500_000):
+                chunk = chunk[chunk["PUTCALL"].fillna("").str.strip() == ""]
+                cu = chunk["CUSIP"].fillna("").str.upper().str.replace(r"[^0-9A-Z]", "", regex=True)
+                for c, a, nm, tc in zip(cu, chunk["ACCESSION_NUMBER"], chunk["NAMEOFISSUER"].fillna(""), chunk["TITLEOFCLASS"].fillna("")):
+                    rows[c] += 1
+                    holders[c].add(a)
+                    if len(desc[c]) < 3:
+                        desc[c][f"{nm} | {tc}"] += 1
+    total_rows = sum(rows.values())
+    valid = [c for c in rows if figi.valid_cusip(c)]
+    figi.map_cusips(valid, cache, cache_path)
+    groups: dict[tuple, list] = defaultdict(list)
+    for c in rows:
+        m = cache.get(c)
+        key = ("(invalid CUSIP)", "", "") if not figi.valid_cusip(c) else \
+              ("(no US match)", "", "") if not m or m["status"] != "ok" else \
+              (m["marketSector"], m["securityType"], m["securityType2"])
+        groups[key].append(c)
+    out = [f"**{args.dataset or args.zip}** · {total_rows:,} non-option rows · {len(rows):,} distinct CUSIPs · "
+           f"{len(valid):,} valid · {sum(1 for c in valid if cache.get(c, {}).get('status') == 'ok'):,} matched to a US listing", "",
+           "| marketSector | securityType | securityType2 | CUSIPs | rows | % rows | biggest examples (ticker · name · filers) |", "|---|---|---|---|---|---|---|"]
+    for key, cs in sorted(groups.items(), key=lambda kv: -sum(rows[c] for c in kv[1])):
+        r = sum(rows[c] for c in cs)
+        if r < total_rows * 0.0005 and len(cs) < 20:
+            continue
+        ex = sorted(cs, key=lambda c: -len(holders[c]))[:4]
+        exs = "; ".join(f"{cache.get(c, {}).get('ticker', '?')} · {cache.get(c, {}).get('name', desc[c].most_common(1)[0][0] if desc[c] else '')[:32]} · {len(holders[c])}" for c in ex)
+        out.append(f"| {key[0]} | {key[1]} | {key[2]} | {len(cs):,} | {r:,} | {r / total_rows * 100:.1f}% | {exs} |")
+    # ETP-specific detail: how ETNs / commodity trusts / leveraged funds are labelled
+    etp = [c for c in rows if cache.get(c, {}).get("securityType") == "ETP"]
+    out += ["", f"### securityType = ETP: {len(etp):,} CUSIPs, {sum(rows[c] for c in etp):,} rows", "",
+            "| name keyword | CUSIPs | examples |", "|---|---|---|"]
+    for kw in ["ETN", "NOTE", "TRUST", "GOLD", "BITCOIN", "2X", "3X", "ULTRA", "INVERSE", "BEAR", "CLOSED"]:
+        hit = [c for c in etp if kw in cache[c]["name"].upper()]
+        out.append(f"| {kw} | {len(hit):,} | " + "; ".join(f"{cache[c]['ticker']} {cache[c]['name'][:30]} [{cache[c]['securityType2']}]" for c in sorted(hit, key=lambda c: -len(holders[c]))[:5]) + " |")
+    out += ["", "### Labels for a few known products", "", "| ticker | CUSIP | sector | type | type2 | name |", "|---|---|---|---|---|---|"]
+    known = {e["cusip"] for e in load_etfs()}
+    for c in sorted(known):
+        m = cache.get(c, {})
+        out.append(f"| {m.get('ticker', '')} | {c} | {m.get('marketSector', '')} | {m.get('securityType', '')} | {m.get('securityType2', '')} | {m.get('name', '')} |")
+    print("\n".join(out))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -455,8 +514,12 @@ def main():
     q = sp.add_parser("find-cusip", help="look up CUSIPs by name in a data set")
     q.add_argument("query", help='e.g. "ISHARES CORE S&P 500"')
     q.add_argument("--zip", help="local data-set zip (otherwise downloads the latest)")
+    x = sp.add_parser("explore", help="measure the ETF universe in one data set via OpenFIGI")
+    x.add_argument("--dataset", default="01mar2026-31may2026")
+    x.add_argument("--zip", help="local data-set zip instead of downloading")
+    x.add_argument("--cache", default=str(ROOT / "data" / "figi_cache.csv"))
     args = ap.parse_args()
-    {"fetch": cmd_fetch, "build": cmd_build, "find-cusip": cmd_find}[args.cmd](args)
+    {"fetch": cmd_fetch, "build": cmd_build, "find-cusip": cmd_find, "explore": cmd_explore}[args.cmd](args)
 
 
 if __name__ == "__main__":

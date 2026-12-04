@@ -1,0 +1,29 @@
+name: Explore ETF universe
+
+# Measures one SEC data set: maps every CUSIP through OpenFIGI and reports how
+# securities are labelled (ETF / ETN / trust ...) and how many 13F rows each covers.
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: "SEC data set name"
+        default: "01mar2026-31may2026"
+
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          OPENFIGI_API_KEY: ${{ secrets.OPENFIGI_API_KEY }}
+        run: python scripts/pipeline.py explore --dataset "${{ inputs.dataset }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: figi-cache
+          path: data/figi_cache.csv
