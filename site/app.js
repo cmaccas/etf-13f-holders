@@ -242,7 +242,8 @@
 
     app.innerHTML = `
       <p class="muted"><a href="#/">All ETFs</a></p>
-      <h1>${esc(d.name)}<span class="tk">${d.noticker ? "no ticker" : esc(d.ticker)}</span></h1>
+      <h1>${esc(d.name)}<span class="tk">${d.noticker ? "no ticker" : esc(d.ticker)}</span>
+        <a class="btn cmpbtn" href="#/compare?t=${encodeURIComponent(d.ticker)}">Compare with competitors →</a></h1>
       <p class="sub">${esc(d.issuer)} · ${esc(d.asset)}${d.lev ? " · leveraged/inverse" : ""} · CUSIP ${d.cusips.join(", ")} · 13F quarter ending ${d.period_ends[i]} ·
         <label>Quarter <select id="psel">${P.map((p, j) => `<option value="${j}" ${j === i ? "selected" : ""}>${p}${j === P.length - 1 ? " (latest)" : ""}</option>`).join("")}</select></label></p>
       ${filedNote}
@@ -421,12 +422,301 @@
     a.download = `${d.ticker.replace(/\W/g, "_")}_13F_holders_${P[i]}.csv`; a.click();
   }
 
+  // ---------- compare: custom groups of ETFs and competitors
+  const MAXG = 8;  // eight categorical slots, fixed order (CVD-validated palette)
+  const PRESETS = [
+    ["S&P 500", ["IVV", "SPY", "VOO", "SPLG", "RSP"]],
+    ["Total US market", ["VTI", "ITOT", "SCHB", "SPTM"]],
+    ["Nasdaq-100", ["QQQ", "QQQM"]],
+    ["Spot bitcoin", ["IBIT", "FBTC", "GBTC", "ARKB", "BITB", "BTC", "HODL"]],
+    ["Gold", ["GLD", "IAU", "GLDM", "SGOL", "AAAU"]],
+    ["US aggregate bond", ["AGG", "BND", "SCHZ", "SPAB"]],
+    ["Developed ex-US", ["VEA", "IEFA", "EFA", "SCHF", "SPDW"]],
+    ["Emerging markets", ["VWO", "IEMG", "EEM", "SCHE", "SPEM"]],
+    ["Dividend", ["SCHD", "VYM", "DVY", "HDV", "DGRO"]],
+    ["T-bills / short Treasuries", ["SGOV", "BIL", "SHV", "USFR", "TFLO"]],
+  ];
+  const SAVE_KEY = "etf13f.groups";
+  const loadGroups = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || "[]"); } catch (e) { return []; } };
+  const saveGroups = g => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(g)); return true; } catch (e) { return false; } };
+  const cmp = { key: "", sel: 0, view: "all", sort: { k: "total", dir: -1 }, q: "", limit: 100 };
+  const color = k => `var(--s${k + 1})`;
+  const swatch = k => `<span class="sw" style="background:${color(k)}"></span>`;
+  const cmpHash = (ts, name) => "#/compare?t=" + ts.map(encodeURIComponent).join(",") + (name ? "&n=" + encodeURIComponent(name) : "");
+
+  const STOP = new Set(["ETF", "ETFS", "TRUST", "TR", "FUND", "FD", "SHARES", "SHS", "INDEX", "THE", "OF", "AND", "US", "U", "S"]);
+  const words = e => new Set(e.n.toUpperCase().replace(/[^A-Z0-9&+ ]/g, " ").split(/\s+/)
+    .filter(w => w && !STOP.has(w) && w.toLowerCase() !== e.i.toLowerCase() && !w.startsWith(e.i.toUpperCase().slice(0, 5))));
+  function competitors(ts) {
+    // name-token overlap within the same asset class and leverage flag, weighted toward widely held funds
+    const base = ts.map(t => ETF[t]).filter(Boolean);
+    if (!base.length) return [];
+    const bw = base.map(words);
+    return INDEX.etfs.filter(e => !ts.includes(e.t) && e.h > 0 && base.some(b => b.a === e.a && b.l === e.l)).map(e => {
+      const w = words(e);
+      const sim = Math.max(...bw.map(b => { let n = 0; w.forEach(x => b.has(x) && n++); return n / Math.max(1, Math.min(w.size, b.size)); }));
+      return [sim * Math.log10(10 + e.h), sim, e];
+    }).filter(x => x[1] >= 0.5).sort((a, b) => b[0] - a[0]).slice(0, 8).map(x => x[2]);
+  }
+
+  async function renderCompare(params) {
+    const ts = [...new Set((params.get("t") || "").split(",").map(s => decodeURIComponent(s).trim().toUpperCase()).filter(t => ETF[t]))].slice(0, MAXG);
+    const name = params.get("n") || "";
+    document.title = (name || "Compare ETFs") + " · 13F holders";
+    const groups = loadGroups();
+    const presets = PRESETS.map(([n, list]) => [n, list.filter(t => ETF[t])]).filter(([, l]) => l.length >= 2);
+    const sugg = competitors(ts);
+    app.innerHTML = `
+      <p class="muted"><a href="#/">All ETFs</a></p>
+      <h1>${name ? esc(name) : "Compare ETFs"}</h1>
+      <p class="sub">Put a fund next to its competitors and see who holds what, according to 13F filings. Up to ${MAXG} funds. The link in your address bar reproduces this comparison.</p>
+      <div class="card">
+        <div class="chips">${ts.map((t, k) => `<span class="chip">${swatch(k)}<a href="#/${esc(t)}"><b>${esc(shownTk(ETF[t]))}</b></a> <span class="muted">${esc(ETF[t].n)}</span><button data-rm="${esc(t)}" aria-label="Remove ${esc(t)}">×</button></span>`).join("")}
+          ${ts.length < MAXG ? `<span class="addwrap"><input id="cadd" type="search" placeholder="${ts.length ? "Add a competitor…" : "Add an ETF by ticker or name…"}" autocomplete="off"><ul id="csug" class="dd" hidden></ul></span>` : `<span class="muted">Group is full (${MAXG} max)</span>`}
+        </div>
+        ${sugg.length && ts.length < MAXG ? `<div class="sugg"><span class="muted">Suggested competitors:</span> ${sugg.map(e => `<button class="pill" data-add="${esc(e.t)}">+ ${esc(shownTk(e))} <span class="muted">${esc(e.n)}</span></button>`).join("")}</div>` : ""}
+        <div class="grp">
+          ${ts.length >= 2 ? `<input id="gname" placeholder="Name this group" value="${esc(name)}"><button class="btn" id="gsave">Save group</button>` : ""}
+          ${ts.length ? `<button class="btn" id="gclear">Clear</button>` : ""}
+          <span id="gmsg" class="muted"></span>
+        </div>
+        ${groups.length ? `<div class="sugg"><span class="muted">Your saved groups:</span> ${groups.map((g, gi) => `<span class="pill"><a href="${cmpHash(g.t, g.name)}">${esc(g.name)}</a> <span class="muted">${g.t.length}</span><button data-del="${gi}" aria-label="Delete ${esc(g.name)}">×</button></span>`).join("")}</div>` : ""}
+        ${presets.length ? `<div class="sugg"><span class="muted">Start from a preset:</span> ${presets.map(([n, l]) => `<a class="pill" href="${cmpHash(l, n)}">${esc(n)} <span class="muted">${l.length}</span></a>`).join("")}</div>` : ""}
+      </div>
+      <div id="cres">${ts.length < 2 ? `<p class="muted">Add at least two ETFs to compare.</p>` : `<p class="muted">Loading ${ts.length} funds…</p>`}</div>`;
+
+    const setTs = (list, nm = name) => { location.hash = cmpHash(list, nm); };
+    app.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", () => setTs(ts.filter(t => t !== b.dataset.rm))));
+    app.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => setTs([...ts, b.dataset.add])));
+    $("#gclear")?.addEventListener("click", () => setTs([], ""));
+    $("#gsave")?.addEventListener("click", () => {
+      const nm = $("#gname").value.trim() || ts.join(" vs ");
+      const g = loadGroups().filter(x => x.name !== nm);
+      g.unshift({ name: nm, t: ts });
+      $("#gmsg").textContent = saveGroups(g.slice(0, 50)) ? "Saved in this browser." : "Couldn't save here (browser storage is off); bookmark the link instead.";
+      history.replaceState(null, "", cmpHash(ts, nm));
+    });
+    app.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", e => {
+      e.preventDefault(); const g = loadGroups(); g.splice(+b.dataset.del, 1); saveGroups(g); renderCompare(params);
+    }));
+    const inp = $("#cadd"), dd = $("#csug");
+    if (inp) {
+      let items = [], idx = 0;
+      const draw = () => {
+        const q = inp.value.trim().toLowerCase();
+        items = !q ? [] : INDEX.etfs.filter(e => !ts.includes(e.t) && ((!e.nt && e.t.toLowerCase().startsWith(q)) || e.n.toLowerCase().includes(q) || e.c.toLowerCase().startsWith(q)))
+          .sort((a, b) => ((b.t.toLowerCase() === q) - (a.t.toLowerCase() === q)) || ((b.t.toLowerCase().startsWith(q)) - (a.t.toLowerCase().startsWith(q))) || b.v - a.v).slice(0, 8);
+        idx = 0;
+        dd.innerHTML = items.map((e, i) => `<li data-t="${esc(e.t)}" aria-selected="${i === idx}"><b>${esc(shownTk(e))}</b><span>${esc(e.n)} <span class="muted">· ${fmtN(e.h)} holders</span></span></li>`).join("");
+        dd.hidden = !items.length;
+      };
+      inp.addEventListener("input", draw);
+      inp.addEventListener("keydown", e => {
+        if (e.key === "Enter" && items[idx]) setTs([...ts, items[idx].t]);
+        else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          idx = Math.max(0, Math.min(items.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)));
+          dd.querySelectorAll("li").forEach((li, i) => li.setAttribute("aria-selected", i === idx)); e.preventDefault();
+        }
+      });
+      dd.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) setTs([...ts, li.dataset.t]); });
+      inp.addEventListener("blur", () => setTimeout(() => (dd.hidden = true), 150));
+      if (!ts.length) inp.focus();
+    }
+    if (ts.length < 2) return;
+
+    let files;
+    try { files = await Promise.all(ts.map(loadETF)); }
+    catch (e) { $("#cres").innerHTML = `<div class="warn">Couldn't load data for one of these funds.</div>`; return; }
+    const key = ts.join(",");
+    if (cmp.key !== key) Object.assign(cmp, { key, sel: INDEX.periods.length - 1, view: "all", q: "", limit: 100, sort: { k: "total", dir: -1 } });
+    drawCompare(ts, files);
+  }
+
+  function lineChart(labels, series, { fmt = fmtShort, tipFmt = fmtN, sel = -1, onPick, max } = {}) {
+    // one shared axis; 2px lines, 8px markers, crosshair snaps to the quarter; legend lives outside
+    const W = 520, H = 210, m = { l: 46, r: 12, t: 12, b: 24 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const top = max ?? niceMax(Math.max(1e-9, ...series.flatMap(s => s.values.map(v => v || 0))));
+    const x = i => m.l + (labels.length === 1 ? iw / 2 : (iw * i) / (labels.length - 1));
+    const y = v => m.t + ih - (v / top) * ih;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+    for (const t of [0, top / 2, top]) s += `<line class="gl" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text class="ax" x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${fmt(t)}</text>`;
+    const every = Math.ceil(labels.length / 8);
+    labels.forEach((lab, i) => { if (i % every === 0 || i === labels.length - 1) s += `<text class="ax" x="${x(i)}" y="${H - 6}" text-anchor="middle">${lab}</text>`; });
+    if (sel >= 0) s += `<line class="selline" x1="${x(sel)}" x2="${x(sel)}" y1="${m.t}" y2="${m.t + ih}"/>`;
+    series.forEach(se => {
+      const pts = se.values.map((v, i) => v == null ? null : [x(i), y(v)]);
+      let d = "", pen = false;
+      pts.forEach(p => { if (!p) { pen = false; return; } d += (pen ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1); pen = true; });
+      s += `<path d="${d}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      pts.forEach(p => { if (p) s += `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${se.color}" stroke="var(--surface)" stroke-width="2"/>`; });
+    });
+    s += `<line class="xhair" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" visibility="hidden"/><rect class="hit" x="${m.l - 10}" y="${m.t}" width="${iw + 20}" height="${ih}"/></svg>`;
+    const div = document.createElement("div");
+    div.className = "chart";
+    div.innerHTML = s;
+    const svg = div.querySelector("svg"), xh = div.querySelector(".xhair"), hit = div.querySelector(".hit");
+    const idxAt = e => { const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width; return Math.max(0, Math.min(labels.length - 1, Math.round((px - m.l) / (labels.length > 1 ? iw / (labels.length - 1) : 1)))); };
+    hit.addEventListener("mousemove", e => {
+      const i = idxAt(e); xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+      const rows = series.map(se => [se, se.values[i]]).sort((a, b) => (b[1] ?? -1) - (a[1] ?? -1));
+      showTip(e, `<b>${labels[i]}</b>` + rows.map(([se, v]) => `<div class="trow"><span class="lk" style="background:${se.color}"></span><span class="tv">${tipFmt(v)}</span><span class="muted">${esc(se.name)}</span></div>`).join(""));
+    });
+    hit.addEventListener("mouseleave", () => { xh.setAttribute("visibility", "hidden"); hideTip(); });
+    if (onPick) hit.addEventListener("click", e => onPick(idxAt(e)));
+    return div;
+  }
+
+  function drawCompare(ts, files) {
+    const P = INDEX.periods, nP = P.length, j = cmp.sel, K = ts.length;
+    // holder union: cik -> {name, sh: [K][nP]}
+    const H = new Map();
+    files.forEach((d, k) => d.holders.forEach(([cik, name, sh]) => {
+      let h = H.get(cik);
+      if (!h) H.set(cik, h = { cik, name, sh: ts.map(() => Array(nP).fill(null)) });
+      h.sh[k] = sh;
+    }));
+    const px = files.map(d => d.px);
+    const val = (k, sh, i) => (sh[i] || 0) * (px[k][i] || 0);
+    const totV = P.map((_, i) => files.reduce((a, d) => a + d.totals[i].value, 0));
+    const share = files.map((d, k) => P.map((_, i) => totV[i] ? d.totals[i].value / totV[i] * 100 : null));
+
+    // per-fund summary for quarter j
+    const summ = files.map((d, k) => {
+      let nw = 0, ex = 0, flow = 0;
+      if (j > 0) H.forEach(h => {
+        const a = h.sh[k][j - 1], b = h.sh[k][j];
+        if (b > 0 && !(a > 0)) nw++;
+        if (a > 0 && b === 0) ex++;
+        if (a != null && b != null) flow += ((b || 0) - (a || 0)) * (px[k][j] || 0);  // at this quarter's price: no market move
+      });
+      const T = d.totals[j], Tp = j > 0 ? d.totals[j - 1] : null;
+      return { k, t: ts[k], e: ETF[ts[k]], h: T.holders, dh: Tp ? T.holders - Tp.holders : null, v: T.value, sh: share[k][j],
+               dsh: j > 0 && share[k][j - 1] != null ? share[k][j] - share[k][j - 1] : null, nw, ex, flow: j > 0 ? flow : null };
+    });
+
+    // holders at j (and switchers between j-1 and j)
+    const rows = [];
+    H.forEach(h => {
+      const v = ts.map((_, k) => val(k, h.sh[k], j));
+      const dv = ts.map((_, k) => j > 0 && h.sh[k][j] != null && h.sh[k][j - 1] != null ? ((h.sh[k][j] || 0) - (h.sh[k][j - 1] || 0)) * (px[k][j] || 0) : 0);
+      const n = v.filter(x => x > 0).length;
+      const out = dv.map((x, k) => [k, x]).filter(([, x]) => x < 0), inn = dv.map((x, k) => [k, x]).filter(([, x]) => x > 0);
+      const sw = out.length > 0 && inn.length > 0;
+      if (n === 0 && !out.length) return;
+      rows.push({ cik: h.cik, name: h.name, sh: h.sh, v, dv, n, total: v.reduce((a, b) => a + b, 0), sw, out, inn,
+                  moved: sw ? Math.min(-out.reduce((a, [, x]) => a + x, 0), inn.reduce((a, [, x]) => a + x, 0)) : 0 });
+    });
+    // overlap at j
+    const sets = ts.map((_, k) => new Set(rows.filter(r => r.v[k] > 0).map(r => r.cik)));
+    // net shifts between funds among switchers: split each holder's outflow across its inflows
+    const shift = ts.map(() => ts.map(() => 0));
+    rows.filter(r => r.sw).forEach(r => {
+      const tin = r.inn.reduce((a, [, x]) => a + x, 0), tout = -r.out.reduce((a, [, x]) => a + x, 0), moved = Math.min(tin, tout);
+      r.out.forEach(([a, xo]) => r.inn.forEach(([b, xi]) => { shift[a][b] += moved * (-xo / tout) * (xi / tin); }));
+    });
+    const counts = { all: rows.filter(r => r.n > 0).length, multi: rows.filter(r => r.n >= 2).length, single: rows.filter(r => r.n === 1).length, sw: rows.filter(r => r.sw).length };
+    const q = cmp.q.toLowerCase();
+    let view = rows.filter(r => (cmp.view === "all" ? r.n > 0 : cmp.view === "multi" ? r.n >= 2 : cmp.view === "single" ? r.n === 1 : r.sw)
+      && (!q || r.name.toLowerCase().includes(q) || r.cik.includes(q)));
+    const { k: sk, dir } = cmp.sort;
+    const keyOf = r => sk === "name" ? r.name : sk === "total" ? r.total : sk === "n" ? r.n : sk === "moved" ? r.moved : r.v[+sk.slice(1)];
+    view.sort((a, b) => { const x = keyOf(a), y = keyOf(b); return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir; });
+    const shown = view.slice(0, cmp.limit), arrow = key => key === sk ? (dir > 0 ? " ↑" : " ↓") : "";
+    const pp = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + " pp";
+    const tk = k => esc(shownTk(ETF[ts[k]]));
+    const legend = `<div class="legend">${ts.map((t, k) => `<span><span class="lk" style="background:${color(k)}"></span>${tk(k)}</span>`).join("")}</div>`;
+
+    $("#cres").innerHTML = `
+      <div class="toolbar"><label>Quarter <select id="cpsel">${P.map((p, i) => `<option value="${i}" ${i === j ? "selected" : ""}>${p}${i === nP - 1 ? " (latest)" : ""}</option>`).join("")}</select></label>
+        <span class="muted">${fmtN(H.size)} managers have held at least one of these funds since ${P[0]}</span></div>
+      <div class="card"><h2>Head to head · ${P[j]}</h2>
+        <table><thead><tr><th class="l">Fund</th><th class="l">Issuer</th><th>13F holders</th><th>Δ holders</th><th>New / exited</th><th>Value held</th>
+          <th>Share of group</th><th>Δ share</th>${j > 0 ? `<th title="Change in shares held by 13F filers × this quarter's price, so market moves are excluded">Net 13F buying</th>` : ""}</tr></thead><tbody>
+        ${summ.map(s => `<tr><td class="l">${swatch(s.k)}<a href="#/${esc(s.t)}"><b>${tk(s.k)}</b></a> <span class="muted">${esc(s.e.n)}</span></td><td class="l">${esc(s.e.i)}</td>
+          <td>${fmtN(s.h)}</td><td class="${cls(s.dh)}">${s.dh == null ? "–" : (s.dh > 0 ? "+" : "") + fmtN(s.dh)}</td>
+          <td>${j > 0 ? `<span class="up">+${fmtN(s.nw)}</span> / <span class="down">−${fmtN(s.ex)}</span>` : "–"}</td>
+          <td>${fmtUSD(s.v)}</td><td>${s.sh == null ? "–" : s.sh.toFixed(1) + "%"}</td><td class="${cls(s.dsh)}">${pp(s.dsh)}</td>
+          ${j > 0 ? `<td class="${cls(s.flow)}">${s.flow == null ? "–" : (s.flow > 0 ? "+" : s.flow < 0 ? "−" : "") + fmtUSD(Math.abs(s.flow))}</td>` : ""}</tr>`).join("")}
+        </tbody></table></div>
+      <div class="charts">
+        <div class="card"><h2>Share of the group's 13F value</h2>${legend}<div id="cc1"></div></div>
+        <div class="card"><h2>Number of 13F holders</h2>${legend}<div id="cc2"></div></div>
+      </div>
+      <div class="charts">
+        <div class="card"><h2>Holder overlap · ${P[j]}</h2>
+          <p class="muted small">Share of each row fund's holders that also hold the column fund.</p>
+          <table class="matrix"><thead><tr><th></th>${ts.map((t, k) => `<th>${swatch(k)}${tk(k)}</th>`).join("")}</tr></thead><tbody>
+          ${ts.map((t, a) => `<tr><th class="l">${swatch(a)}${tk(a)}</th>${ts.map((u, b) => {
+            if (a === b) return `<td class="diag">${fmtN(sets[a].size)}</td>`;
+            let n = 0; sets[a].forEach(c => sets[b].has(c) && n++);
+            const p = sets[a].size ? n / sets[a].size * 100 : 0;
+            return `<td style="background:color-mix(in srgb, var(--s1) ${Math.round(p * 0.55)}%, transparent)" title="${fmtN(n)} of ${fmtN(sets[a].size)} ${esc(shownTk(ETF[t]))} holders also hold ${esc(shownTk(ETF[u]))}">${p.toFixed(0)}%</td>`;
+          }).join("")}</tr>`).join("")}</tbody></table>
+          <p class="muted small">${fmtN(counts.multi)} managers hold 2 or more of these funds; ${fmtN(counts.single)} hold just one.</p></div>
+        <div class="card"><h2>Money moving between these funds${j > 0 ? ` · ${P[j - 1]} → ${P[j]}` : ""}</h2>
+          ${j === 0 ? `<p class="muted">Pick a later quarter to see switching.</p>` : `
+          <p class="muted small">From ${fmtN(counts.sw)} managers who cut one of these funds and added another in the same quarter, at ${P[j]} prices. Rows: from · columns: to.</p>
+          <table class="matrix"><thead><tr><th class="l">From \\ to</th>${ts.map((t, k) => `<th>${swatch(k)}${tk(k)}</th>`).join("")}</tr></thead><tbody>
+          ${ts.map((t, a) => `<tr><th class="l">${swatch(a)}${tk(a)}</th>${ts.map((u, b) => a === b ? `<td class="diag">·</td>` : `<td>${shift[a][b] >= 5e5 ? fmtUSD(shift[a][b]) : "–"}</td>`).join("")}</tr>`).join("")}
+          </tbody></table>
+          <p class="muted small">Net: ${ts.map((t, k) => { const net = shift.reduce((a, r) => a + r[k], 0) - shift[k].reduce((a, x) => a + x, 0); return `${tk(k)} <span class="${cls(net)}">${net >= 0 ? "+" : "−"}${fmtUSD(Math.abs(net))}</span>`; }).join(" · ")}</p>`}
+        </div>
+      </div>
+      <div class="card">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Filter managers">
+            ${[["all", "All holders"], ["multi", "Hold 2+"], ["single", "Hold just one"], ["sw", "Switchers"]].filter(([v]) => v !== "sw" || j > 0)
+              .map(([v, lab]) => `<button data-cv="${v}" aria-pressed="${cmp.view === v}">${lab}<span class="n">${fmtN(counts[v])}</span></button>`).join("")}
+          </div>
+          <input id="cq" type="search" placeholder="Filter managers by name or CIK" value="${esc(cmp.q)}">
+          <button class="btn" id="ccsv">Download CSV</button>
+        </div>
+        <table><thead><tr><th class="l" data-ck="name">Manager${arrow("name")}</th>
+          ${ts.map((t, k) => `<th data-ck="v${k}">${swatch(k)}${tk(k)}${arrow("v" + k)}</th>`).join("")}
+          <th data-ck="total">Total${arrow("total")}</th><th data-ck="n">Funds${arrow("n")}</th>${cmp.view === "sw" ? `<th data-ck="moved">Switched${arrow("moved")}</th>` : ""}</tr></thead><tbody>
+          ${shown.map(r => `<tr><td class="l"><a href="#/holder/${r.cik}">${title(r.name)}</a></td>
+            ${ts.map((t, k) => { const v = r.v[k], d = r.dv[k], big = Math.abs(d) >= Math.max(1e5, 0.02 * Math.max(v, Math.abs(d)));
+              return `<td>${v > 0 ? fmtUSD(v) : (r.sh[k][j] === 0 && r.sh[k][j - 1] > 0 ? '<span class="down">exited</span>' : '<span class="muted">–</span>')}${j > 0 && big && v > 0 ? ` <span class="${cls(d)} delta">${d > 0 ? "▲" : "▼"}</span>` : ""}</td>`; }).join("")}
+            <td><b>${fmtUSD(r.total)}</b></td><td>${r.n}</td>${cmp.view === "sw" ? `<td>${fmtUSD(r.moved)}</td>` : ""}</tr>`).join("") || `<tr><td class="l" colspan="${K + 4}">No managers match.</td></tr>`}
+        </tbody></table>
+        ${view.length > shown.length ? `<div class="more"><button id="cmore">Show more (${fmtN(view.length - shown.length)} remaining)</button></div>` : ""}
+        <p class="muted small">▲▼ = position in that fund rose or fell versus ${j > 0 ? P[j - 1] : "the prior quarter"} (by ≥2% or $100K). Values are shares × the fund's quarter-end price.</p>
+      </div>`;
+
+    const pick = i => { cmp.sel = i; cmp.limit = 100; drawCompare(ts, files); };
+    $("#cc1").append(lineChart(P, ts.map((t, k) => ({ name: shownTk(ETF[t]), color: color(k), values: share[k] })),
+      { sel: j, fmt: v => v.toFixed(0) + "%", tipFmt: v => v == null ? "–" : v.toFixed(1) + "%", onPick: pick }));
+    $("#cc2").append(lineChart(P, ts.map((t, k) => ({ name: shownTk(ETF[t]), color: color(k), values: files[k].totals.map(x => x.holders) })),
+      { sel: j, tipFmt: v => fmtN(v) + " holders", onPick: pick }));
+    $("#cpsel").addEventListener("change", e => pick(+e.target.value));
+    $("#cres").querySelectorAll("[data-cv]").forEach(b => b.addEventListener("click", () => {
+      cmp.view = b.dataset.cv; cmp.limit = 100; if (cmp.view === "sw") cmp.sort = { k: "moved", dir: -1 }; else if (cmp.sort.k === "moved") cmp.sort = { k: "total", dir: -1 }; drawCompare(ts, files);
+    }));
+    $("#cres").querySelectorAll("th[data-ck]").forEach(th => th.addEventListener("click", () => {
+      const key = th.dataset.ck; cmp.sort = { k: key, dir: cmp.sort.k === key ? -cmp.sort.dir : (key === "name" ? 1 : -1) }; drawCompare(ts, files);
+    }));
+    const cq = $("#cq");
+    cq.addEventListener("input", () => { cmp.q = cq.value; cmp.limit = 100; drawCompare(ts, files); const n = $("#cq"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+    $("#cmore")?.addEventListener("click", () => { cmp.limit += 200; drawCompare(ts, files); });
+    $("#ccsv").addEventListener("click", () => {
+      const head = ["cik", "manager", ...ts.map(t => `${t}_value_${P[j]}`), ...(j > 0 ? ts.map(t => `${t}_change_${P[j - 1]}_to_${P[j]}`) : []), "total", "funds_held"];
+      const lines = [head.join(",")].concat(view.map(r => [r.cik, `"${r.name.replace(/"/g, '""')}"`, ...r.v.map(Math.round), ...(j > 0 ? r.dv.map(Math.round) : []), Math.round(r.total), r.n].join(",")));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+      a.download = `compare_${ts.join("_").replace(/\W/g, "_")}_${P[j]}.csv`; a.click();
+    });
+  }
+
   // ---------- router
   async function route() {
     hideTip();
-    const h = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+    const raw = location.hash.replace(/^#\/?/, "");
+    const h = /^compare\b/i.test(raw) ? raw : decodeURIComponent(raw);
     const m = h.match(/^holder\/(\d+)/i);
-    if (m) await renderHolder(m[1]); else if (h) await renderETF(h.toUpperCase()); else renderHome();
+    if (m) await renderHolder(m[1]);
+    else if (/^compare\b/i.test(h)) await renderCompare(new URLSearchParams(h.split("?")[1] || ""));
+    else if (h) await renderETF(h.toUpperCase()); else renderHome();
     window.scrollTo(0, 0);
   }
   (async () => {

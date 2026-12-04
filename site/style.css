@@ -1,4 +1,6 @@
 :root {
+  /* categorical series, fixed order (CVD-validated): blue, orange, aqua, yellow, magenta, green, violet, red */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   --bg: #f7f7f5; --surface: #ffffff; --text: #191919; --text2: #666666; --line: #e4e4e0; --grid: #efefef;
   --series: #257de0; --series-hover: #1b64be; --accent: #257de0;
   --good: #0a7d1d; --bad: #c22f30; --chip: #f0f0ec;
@@ -6,7 +8,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #111; --surface: #191919; --text: #efefef; --text2: #9c9c9c; --line: #2c2c2c; --grid: #262626;
-    --series: #338ced; --series-hover: #6aabf1; --accent: #519ced; --good: #3ccb52; --bad: #eb6263; --chip: #262626; }
+    --series: #338ced; --series-hover: #6aabf1; --accent: #519ced; --good: #3ccb52; --bad: #eb6263; --chip: #262626;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
@@ -84,3 +87,37 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 28px 32px; color: var(--t
 .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .small { font-size: 12px; margin: 10px 0 0; }
 .toolbar #hq { min-width: 220px; }
+
+/* nav + compare page */
+.nav { display: flex; gap: 16px; font-size: 14px; }
+.nav a { color: var(--text2); }
+.nav a:hover { color: var(--text); text-decoration: none; }
+.cmpbtn { font-size: 13px; font-weight: 500; margin-left: 14px; vertical-align: middle; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); max-width: 420px; }
+.chip .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.chip button, .pill button { border: 0; background: transparent; color: var(--text2); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; flex: none; }
+.addwrap { position: relative; flex: 1; min-width: 240px; }
+.addwrap input { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.dd { position: absolute; left: 0; right: 0; top: 36px; z-index: 6; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.12); }
+.dd li { padding: 6px 9px; border-radius: 6px; cursor: pointer; display: flex; gap: 10px; }
+.dd li b { min-width: 52px; }
+.dd li[aria-selected="true"], .dd li:hover { background: var(--chip); }
+.sugg { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill { display: inline-flex; gap: 5px; align-items: center; padding: 4px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; text-decoration: none; }
+a.pill:hover, button.pill:hover { background: var(--chip); text-decoration: none; }
+.pill .muted { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grp { margin-top: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grp input { padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); min-width: 220px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; margin: -4px 0 6px; }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.lk { display: inline-block; width: 14px; height: 2px; border-radius: 1px; }
+.trow { display: flex; gap: 8px; align-items: center; }
+.trow .tv { font-weight: 600; min-width: 64px; }
+.chart .selline { stroke: var(--line); stroke-width: 6; }
+.chart .xhair { stroke: var(--text2); stroke-width: 1; }
+table.matrix th, table.matrix td { text-align: center; position: static; }
+table.matrix th.l { text-align: left; }
+table.matrix td.diag { color: var(--text2); background: var(--bg); }
+.delta { font-size: 10px; }

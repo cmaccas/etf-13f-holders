@@ -72,7 +72,7 @@ jobs:
           python scripts/pipeline.py fetch \
             --start "${{ inputs.start || '2024-06-01' }}" \
             --max "${{ inputs.max || '0' }}" \
-            --search-minutes "${{ inputs.search_minutes || '25' }}" \
+            --search-minutes "${{ github.event_name == 'push' && '0' || inputs.search_minutes || '25' }}" \
             ${{ inputs.force && '--force' || '' }}
 
       # Upload even if a later step fails, so downloads are never wasted
