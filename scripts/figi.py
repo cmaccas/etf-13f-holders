@@ -138,16 +138,4 @@ def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None, _
         log(f"  retrying {len(errs):,} errored CUSIPs after a pause")
         time.sleep(30)
         map_cusips(errs, cache, cache_path, _retry=False)
-    if not via_isin:
-        # second chance for US CUSIPs OpenFIGI doesn't index: look them up by ISIN
-        miss = [c for c in todo if cache[c]["status"] == "none" and c[0].isdigit() and not cache[c].get("isin_tried")]
-        if miss:
-            log(f"  {len(miss):,} CUSIPs unmatched; retrying by ISIN")
-            map_cusips(miss, cache, cache_path, _retry=_retry, via_isin=True)
-            got = sum(1 for c in miss if cache[c]["status"] == "ok")
-            for c in miss:
-                cache[c]["isin_tried"] = "1"
-            log(f"  ISIN fallback matched {got:,} of {len(miss):,}")
-            if cache_path:
-                save_cache(cache_path, cache)
     return len(todo)

@@ -26,4 +26,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: figi-cache
-          path: data/figi_cache.csv
+          path: data/raw/figi_cache.csv
