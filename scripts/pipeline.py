@@ -492,6 +492,18 @@ def cmd_explore(args) -> None:
     for kw in ["ETN", "NOTE", "TRUST", "GOLD", "BITCOIN", "2X", "3X", "ULTRA", "INVERSE", "BEAR", "CLOSED"]:
         hit = [c for c in etp if kw in cache[c]["name"].upper()]
         out.append(f"| {kw} | {len(hit):,} | " + "; ".join(f"{cache[c]['ticker']} {cache[c]['name'][:30]} [{cache[c]['securityType2']}]" for c in sorted(hit, key=lambda c: -len(holders[c]))[:5]) + " |")
+    etf_text = re.compile(r"\bETFS?\b|ETF TR|\bISHARES\b|\bSPDR\b|SELECT SECTOR|PROSHARES|DIREXION|INVESCO EXCH|POWERSHARES|"
+                          r"EXCHANGE TRADED|INDEX FDS|SCHWAB STRATEGIC|WISDOMTREE|GLOBAL X|VANECK|FIRST TR")
+    lost = [c for c in rows if cache.get(c, {}).get("status") != "ok" and any(etf_text.search(k.upper()) for k in desc[c])]
+    lost.sort(key=lambda c: -rows[c])
+    got_isin = [c for c in rows if cache.get(c, {}).get("via") == "isin"]
+    etp_isin = [c for c in got_isin if cache[c].get("securityType") == "ETP"]
+    out += ["", f"### Recovery: ISIN fallback matched {len(got_isin):,} CUSIPs ({len(etp_isin):,} ETPs, {sum(rows[c] for c in etp_isin):,} rows)",
+            f"Still unmatched but ETF-looking by 13F description: **{len(lost):,} CUSIPs, {sum(rows[c] for c in lost):,} rows** "
+            f"(vs {sum(rows[c] for c in rows if cache.get(c, {}).get('securityType') == 'ETP'):,} ETP rows matched)", "",
+            "| CUSIP | rows | filers | 13F description |", "|---|---|---|---|"]
+    for c in lost[:25]:
+        out.append(f"| {c} | {rows[c]:,} | {len(holders[c]):,} | {desc[c].most_common(1)[0][0][:60]} |")
     import requests, json as _json
     probe = [c for c in sorted(rows, key=lambda c: -len(holders[c])) if figi.valid_cusip(c) and cache.get(c, {}).get("status") != "ok"][:6]
     hdr = {"Content-Type": "application/json", "X-OPENFIGI-APIKEY": os.environ.get("OPENFIGI_API_KEY", "")}
