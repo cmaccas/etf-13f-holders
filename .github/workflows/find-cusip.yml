@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - env:
-          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           QUERY: ${{ inputs.query }}
         run: |
           echo "### CUSIP matches for: $QUERY" >> "$GITHUB_STEP_SUMMARY"

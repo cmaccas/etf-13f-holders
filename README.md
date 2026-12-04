@@ -42,7 +42,7 @@ To find an ETF's holders, the pipeline runs that lookup in reverse:
 
 1. Push this folder to a new GitHub repo, using `main` as the branch.
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
-3. **Settings → Secrets and variables → Actions → Variables → New variable:**
+3. **Settings → Secrets and variables → Actions → Secrets → New repository secret:**
    `SEC_USER_AGENT` = `Your Name your@email.com`.
    SEC's [fair-access policy](https://www.sec.gov/os/webmaster-faq#developers) requires a
    contact in the User-Agent.

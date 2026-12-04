@@ -44,8 +44,8 @@ jobs:
 
       - name: Fetch new SEC 13F data sets
         env:
-          # Settings -> Secrets and variables -> Actions -> Variables: "Your Name you@example.com"
-          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+          # Settings -> Secrets and variables -> Actions -> Secrets: "Your Name you@example.com"
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
           python scripts/pipeline.py fetch \
             --start "${{ inputs.start || '2024-06-01' }}" \
