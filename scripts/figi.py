@@ -12,7 +12,10 @@ import datetime as dt
 import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
+
+MESSAGES: Counter = Counter()  # (status, message) -> count, for diagnostics
 
 URL = "https://api.openfigi.com/v3/mapping"
 FIELDS = ["cusip", "status", "ticker", "name", "securityType", "securityType2", "marketSector",
@@ -53,13 +56,13 @@ def valid_cusip(c: str) -> bool:
     return str((10 - s % 10) % 10) == c[8]
 
 
-def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None) -> int:
+def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None, _retry: bool = True) -> int:
     """Look up every CUSIP not already in the cache. Returns number looked up."""
     import requests
 
     key = os.environ.get("OPENFIGI_API_KEY", "").strip()
-    batch, gap = (100, 6.2 / 25) if key else (10, 60.5 / 25)
-    todo = sorted({c for c in cusips if c not in cache and valid_cusip(c)})
+    batch, gap = (100, 6.6 / 25) if key else (10, 62 / 25)
+    todo = sorted({c for c in cusips if (c not in cache or cache[c].get("status") == "error") and valid_cusip(c)})
     if not todo:
         return 0
     log(f"OpenFIGI: mapping {len(todo):,} new CUSIPs ({'with' if key else 'WITHOUT'} API key, "
@@ -96,7 +99,9 @@ def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None) -
         for c, res in zip(chunk, r.json()):
             data = res.get("data") or []
             if not data:
-                cache[c] = {"cusip": c, "status": "none", "mapped": today}
+                msg = res.get("error") or res.get("warning") or "empty"
+                MESSAGES[("error" if "error" in res else "none", msg[:80])] += 1
+                cache[c] = {"cusip": c, "status": "error" if "error" in res else "none", "name": msg[:80], "mapped": today}
                 continue
             d = next((x for x in data if x.get("exchCode") == "US"), data[0])
             cache[c] = {"cusip": c, "status": "ok", "ticker": d.get("ticker") or "", "name": d.get("name") or "",
@@ -108,4 +113,11 @@ def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None) -
             log(f"  ... {i + len(chunk):,}/{len(todo):,}")
     if cache_path:
         save_cache(cache_path, cache)
+    errs = [c for c in todo if cache[c]["status"] == "error"]
+    for (st, msg), n in MESSAGES.most_common(8):
+        log(f"  OpenFIGI {st}: {n:,} x {msg}")
+    if errs and _retry:
+        log(f"  retrying {len(errs):,} errored CUSIPs after a pause")
+        time.sleep(30)
+        map_cusips(errs, cache, cache_path, _retry=False)
     return len(todo)

@@ -492,6 +492,18 @@ def cmd_explore(args) -> None:
     for kw in ["ETN", "NOTE", "TRUST", "GOLD", "BITCOIN", "2X", "3X", "ULTRA", "INVERSE", "BEAR", "CLOSED"]:
         hit = [c for c in etp if kw in cache[c]["name"].upper()]
         out.append(f"| {kw} | {len(hit):,} | " + "; ".join(f"{cache[c]['ticker']} {cache[c]['name'][:30]} [{cache[c]['securityType2']}]" for c in sorted(hit, key=lambda c: -len(holders[c]))[:5]) + " |")
+    import requests, json as _json
+    probe = [c for c in sorted(rows, key=lambda c: -len(holders[c])) if figi.valid_cusip(c) and cache.get(c, {}).get("status") != "ok"][:6]
+    hdr = {"Content-Type": "application/json", "X-OPENFIGI-APIKEY": os.environ.get("OPENFIGI_API_KEY", "")}
+    out += ["", "### Probe: biggest unmatched CUSIPs, re-queried", "", "| CUSIP | 13F description | cached status/message | with exchCode=US | no exchCode filter |", "|---|---|---|---|---|"]
+    for c in probe:
+        res = []
+        for job in ({"idType": "ID_CUSIP", "idValue": c, "exchCode": "US"}, {"idType": "ID_CUSIP", "idValue": c}):
+            time.sleep(0.5)
+            j = requests.post(figi.URL, json=[job], headers=hdr, timeout=30).json()[0]
+            d = j.get("data") or []
+            res.append(f"{len(d)} hits: " + ", ".join(f"{x.get('ticker')}/{x.get('exchCode')}/{x.get('securityType')}" for x in d[:4]) if d else _json.dumps(j)[:90])
+        out.append(f"| {c} | {desc[c].most_common(1)[0][0][:35]} | {cache.get(c, {}).get('status')}: {cache.get(c, {}).get('name', '')[:40]} | {res[0]} | {res[1]} |")
     out += ["", "### Labels for a few known products", "", "| ticker | CUSIP | sector | type | type2 | name |", "|---|---|---|---|---|---|"]
     known = {e["cusip"] for e in load_etfs()}
     for c in sorted(known):
