@@ -313,7 +313,12 @@ def cmd_fetch(args) -> None:
         time.sleep(1)
     log(f"Fetched {n_done} new data set(s).")
     before = sum(1 for m in cache.values() if m.get("via") == "search")
-    figi.resolve_text_etfs(cache, FIGI_CACHE, budget_s=args.search_minutes * 60)
+    in_use: set[str] = set()  # only search for funds that are actually in the extracted data
+    for n in manifest:
+        hp = RAW / f"{n}.holdings.csv.gz"
+        if manifest[n].get("rule") == RULE and hp.exists():
+            in_use.update(pd.read_csv(hp, usecols=["CUSIP"], dtype=str)["CUSIP"].unique())
+    figi.resolve_text_etfs(cache, FIGI_CACHE, budget_s=args.search_minutes * 60, only=in_use)
     if sum(1 for m in cache.values() if m.get("via") == "search") != before or n_done:
         mark_changed("figi_cache.csv")
 

@@ -198,10 +198,11 @@ def search_ticker(query: str, hdr: dict) -> tuple[str, str] | None:
     return None
 
 
-def resolve_text_etfs(cache: dict, cache_path: Path | None, budget_s: float = 1500) -> None:
+def resolve_text_etfs(cache: dict, cache_path: Path | None, budget_s: float = 1500, only: set | None = None) -> None:
     key = os.environ.get("OPENFIGI_API_KEY", "").strip()
     hdr = {"Content-Type": "application/json", **({"X-OPENFIGI-APIKEY": key} if key else {})}
-    todo = [c for c, m in cache.items() if m.get("status") == "textetf" and not m.get("ticker") and m.get("search_tried") != SEARCH_V]
+    todo = [c for c, m in cache.items() if m.get("status") == "textetf" and not m.get("ticker") and m.get("search_tried") != SEARCH_V
+            and (only is None or c in only)]
     todo.sort(key=lambda c: -int(cache[c].get("rows") or 0))
     if not todo:
         return
