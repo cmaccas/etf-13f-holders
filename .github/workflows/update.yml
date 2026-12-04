@@ -23,6 +23,9 @@ on:
       max:
         description: "Max new data sets this run (0 = no limit)"
         default: "0"
+      search_minutes:
+        description: "Time budget for OpenFIGI ticker name searches"
+        default: "25"
 
 permissions:
   contents: write
@@ -69,6 +72,7 @@ jobs:
           python scripts/pipeline.py fetch \
             --start "${{ inputs.start || '2024-06-01' }}" \
             --max "${{ inputs.max || '0' }}" \
+            --search-minutes "${{ inputs.search_minutes || '25' }}" \
             ${{ inputs.force && '--force' || '' }}
 
       # Upload even if a later step fails, so downloads are never wasted

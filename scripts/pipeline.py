@@ -175,18 +175,15 @@ import figi  # noqa: E402
 
 FIGI_CACHE = RAW / "figi_cache.csv"
 # Bump when the ETF selection rule changes: every data set is then reprocessed.
-RULE = "etp-v1"
+RULE = "etp-v2"  # v2: 13F-text ETFs need a majority of filers describing them as ETFs
 # OpenFIGI labels ETNs as ETPs too; drop them by name (ETFs only).
 ETN_RX = re.compile(r"\bETNS?\d*\b|^IPATH\b|^MICROSECTORS\b|^UBS AG\b|^BARCLAYS\b|^ETRACS\b|^VELOCITYSHARES\b|"
                     r"^CREDIT SUISSE\b|^CS X-?LINKS\b|^X-?LINKS\b")
 
 
 def is_etf(m: dict | None) -> bool:
-    if not m:
-        return False
-    if m.get("status") == "textetf":
-        return True
-    return m.get("status") == "ok" and m.get("securityType") == "ETP" and not ETN_RX.search(m.get("name", "").upper())
+    """OpenFIGI-identified ETF. (ETFs missing from OpenFIGI are decided per data set by text vote.)"""
+    return bool(m) and m.get("status") == "ok" and m.get("securityType") == "ETP" and not ETN_RX.search(m.get("name", "").upper())
 
 
 def norm_cusip(s: pd.Series) -> pd.Series:
@@ -219,24 +216,37 @@ def extract(zip_path: Path, name: str, cache: dict) -> dict:
         subs = subs[SUB_COLS]
         accs = set(subs["ACCESSION_NUMBER"])
 
-        # pass 1: every distinct CUSIP -> OpenFIGI (cached), plus a sample description and row count
-        seen: dict[str, str] = {}
-        counts: Counter = Counter()
+        # pass 1: every distinct CUSIP -> OpenFIGI (cached), plus how filers describe each one
+        pairs: Counter = Counter()  # (cusip, "ISSUER | CLASS") -> rows
         for chunk in read_table(zf, "INFOTABLE", usecols=["CUSIP", "NAMEOFISSUER", "TITLEOFCLASS"], chunksize=1_000_000):
-            cu = norm_cusip(chunk["CUSIP"])
-            counts.update(cu.value_counts().to_dict())
-            d = pd.DataFrame({"c": cu, "d": chunk["NAMEOFISSUER"].fillna("").str.strip() + " | " + chunk["TITLEOFCLASS"].fillna("").str.strip()})
-            for c, desc in d.drop_duplicates("c").itertuples(index=False):
-                seen.setdefault(c, desc)
+            d = pd.DataFrame({"c": norm_cusip(chunk["CUSIP"]),
+                              "d": (chunk["NAMEOFISSUER"].fillna("").str.strip() + " | " + chunk["TITLEOFCLASS"].fillna("").str.strip()).str.upper()})
+            pairs.update(d.value_counts().to_dict())
+        rows_of: Counter = Counter()
+        for (c, _), n in pairs.items():
+            rows_of[c] += n
+        seen = set(rows_of)
         figi.map_cusips([c for c in seen if len(c) == 9], cache, FIGI_CACHE)
-        # ETFs OpenFIGI doesn't know: recognise them from the reported issuer/class text
-        for c, desc in seen.items():
+        # ETFs OpenFIGI doesn't know: count as ETF only if most rows describe it as one
+        etf_votes: Counter = Counter()
+        best: dict[str, tuple] = {}
+        for (c, desc), n in pairs.items():
             m = cache.get(c)
-            if m and m.get("status") == "none" and figi.ETF_TEXT.search(desc.upper()) and not ETN_RX.search(desc.upper()):
-                cache[c] = {**m, "status": "textetf", "securityType": "ETP", "ticker": "", "name": figi.text_name(desc),
-                            "via": "13f-text", "rows": str(counts[c])}
+            if not m or m.get("status") not in ("none", "textetf"):
+                continue
+            if figi.ETF_TEXT.search(desc) and not ETN_RX.search(desc):
+                etf_votes[c] += n
+                if n > best.get(c, ("", 0))[1]:
+                    best[c] = (desc, n)
+        text_etfs = {c for c, v in etf_votes.items() if v >= 0.5 * rows_of[c] and rows_of[c] >= 2}
+        for c in text_etfs:
+            m = cache[c]
+            if m.get("status") != "textetf":
+                cache[c] = {**m, "status": "textetf", "securityType": "ETP", "ticker": "", "name": figi.text_name(best[c][0]),
+                            "via": "13f-text"}
+            cache[c]["rows"] = str(max(int(cache[c].get("rows") or 0), rows_of[c]))
         # first 8 chars identify the issue (9th is a check digit), so match on them
-        etf8 = {c[:8]: c for c in seen if len(c) == 9 and is_etf(cache.get(c))}
+        etf8 = {c[:8]: c for c in seen if len(c) == 9 and (is_etf(cache.get(c)) or c in text_etfs)}
 
         # pass 2: keep ETF rows
         parts, n_rows = [], 0
@@ -252,7 +262,8 @@ def extract(zip_path: Path, name: str, cache: dict) -> dict:
     hold = hold[HOLDING_COLS]
     subs.to_csv(RAW / f"{name}.subs.csv.gz", index=False, compression="gzip")
     hold.to_csv(RAW / f"{name}.holdings.csv.gz", index=False, compression="gzip")
-    log(f"  {name}: {len(subs):,} 13F-HR filings, {n_rows:,} rows scanned, {len(etf8):,} ETFs, {len(hold):,} ETF rows kept")
+    log(f"  {name}: {len(subs):,} 13F-HR filings, {n_rows:,} rows scanned, {len(etf8):,} ETFs "
+        f"({len(text_etfs):,} from 13F text), {len(hold):,} ETF rows kept")
     return {"filings": int(len(subs)), "rows_scanned": int(n_rows), "etfs": len(etf8), "rows_kept": int(len(hold))}
 
 

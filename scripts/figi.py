@@ -147,6 +147,7 @@ def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None, _
 # Those are recognised from the issuer/class text filers report, kept as status "textetf",
 # and we try to find their ticker with OpenFIGI's name search (slow, rate-limited, cached).
 SEARCH_URL = "https://api.openfigi.com/v3/search"
+SEARCH_V = "2"  # bump to retry earlier unsuccessful searches after improving matching
 ETF_TEXT = re.compile(r"\bETFS?\b|\bETF TR|EXCHANGE TRADED|^ISHARES\b|^SPDR\b|SELECT SECTOR|^PROSHARES\b|^DIREXION\b|"
                       r"^INVESCO EXCH|^SCHWAB STRATEGIC|^WISDOMTREE\b|^GLOBAL X\b|^VANECK\b|^DIMENSIONAL ETF|"
                       r"^J P MORGAN EXCHANGE|^FIRST TR EXCHANGE")
@@ -155,6 +156,7 @@ _DROP = re.compile(r"\b(TR|TRUST|FDS|FD|FUNDS?|SER|SHS|SHARES|COM|ETF|ETFS|INC|I
 
 def _norm(s: str) -> str:
     s = re.sub(r"[^A-Z0-9 ]", " ", s.upper())
+    s = re.sub(r"\bU S\b", "US", re.sub(r"\s+", " ", s))  # "U.S." / "U S" -> "US"
     return re.sub(r"\s+", " ", _DROP.sub(" ", s)).strip()
 
 
@@ -192,7 +194,7 @@ def search_ticker(query: str, hdr: dict) -> tuple[str, str] | None:
 def resolve_text_etfs(cache: dict, cache_path: Path | None, budget_s: float = 1500) -> None:
     key = os.environ.get("OPENFIGI_API_KEY", "").strip()
     hdr = {"Content-Type": "application/json", **({"X-OPENFIGI-APIKEY": key} if key else {})}
-    todo = [c for c, m in cache.items() if m.get("status") == "textetf" and not m.get("search_tried")]
+    todo = [c for c, m in cache.items() if m.get("status") == "textetf" and not m.get("ticker") and m.get("search_tried") != SEARCH_V]
     todo.sort(key=lambda c: -int(cache[c].get("rows") or 0))
     if not todo:
         return
@@ -205,7 +207,7 @@ def resolve_text_etfs(cache: dict, cache_path: Path | None, budget_s: float = 15
         q = _norm(cache[c]["name"])
         res = search_ticker(q, hdr) if q else None
         n += 1
-        cache[c]["search_tried"] = "1"
+        cache[c]["search_tried"] = SEARCH_V
         if res:
             cache[c]["ticker"], cache[c]["name"], cache[c]["via"] = res[0], res[1], "search"
             found += 1
