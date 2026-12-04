@@ -274,8 +274,8 @@ def cmd_build(args) -> None:
             {"ticker": e["ticker"], "name": e["name"], "cusip": e["cusip"]} for e in etfs], "periods": []}))
         return
 
-    subs = pd.concat(subs_parts).drop_duplicates("ACCESSION_NUMBER")
-    hold = pd.concat(hold_parts) if hold_parts else pd.DataFrame(columns=HOLDING_COLS)
+    subs = pd.concat(subs_parts, ignore_index=True).drop_duplicates("ACCESSION_NUMBER")
+    hold = pd.concat(hold_parts, ignore_index=True) if hold_parts else pd.DataFrame(columns=HOLDING_COLS)
     hold = hold.drop_duplicates()
 
     subs["period"] = subs["PERIODOFREPORT"].map(parse_sec_date)
@@ -288,9 +288,9 @@ def cmd_build(args) -> None:
     # ---- amendment resolution, per (CIK, period)
     # base   = latest 13F-HR or 13F-HR/A RESTATEMENT
     # extras = 13F-HR/A NEW HOLDINGS filed after base
+    subs = subs.sort_values(["filed", "ACCESSION_NUMBER"]).reset_index(drop=True)
     is_base = (subs["type"] == "13F-HR") | ((subs["type"] == "13F-HR/A") & subs["amend"].str.startswith("RESTATE"))
     is_new = (subs["type"] == "13F-HR/A") & subs["amend"].str.startswith("NEW")
-    subs = subs.sort_values(["filed", "ACCESSION_NUMBER"])
     base = subs[is_base].groupby(["CIK", "period"]).tail(1)
     base_filed = base.set_index(["CIK", "period"])["filed"].to_dict()
     extra = subs[is_new]

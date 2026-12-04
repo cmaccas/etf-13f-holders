@@ -52,16 +52,25 @@ jobs:
             --max "${{ inputs.max || '0' }}" \
             ${{ inputs.force && '--force' || '' }}
 
-      - name: Build site data
-        run: python scripts/pipeline.py build
-
-      - name: Commit data changes
+      # Save downloaded data first, so a build failure never wastes a download
+      - name: Commit raw data
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data site/data
-          if git diff --cached --quiet; then echo "No data changes"; else
-            git commit -m "Update 13F data ($(date -u +%Y-%m-%d))"
+          git add data
+          if git diff --cached --quiet; then echo "No new raw data"; else
+            git commit -m "Add SEC 13F raw data ($(date -u +%Y-%m-%d))"
+            git pull --rebase && git push
+          fi
+
+      - name: Build site data
+        run: python scripts/pipeline.py build
+
+      - name: Commit site data
+        run: |
+          git add site/data
+          if git diff --cached --quiet; then echo "No site data changes"; else
+            git commit -m "Rebuild site data ($(date -u +%Y-%m-%d))"
             git pull --rebase && git push
           fi
 
