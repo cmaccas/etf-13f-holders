@@ -1,5 +1,8 @@
 name: Update 13F data
 
+# Raw SEC extracts + the OpenFIGI cache live as assets on the "data" GitHub Release
+# (not in git). Each run restores them, fetches any new SEC data sets, uploads what
+# changed, rebuilds the site JSON and deploys it to GitHub Pages.
 on:
   schedule:
     # Mondays + daily in the weeks SEC usually posts a new data set (Dec, Mar, Jun, Sep)
@@ -7,7 +10,7 @@ on:
     - cron: "23 13 1-25 3,6,9,12 *"
   push:
     branches: [main]
-    paths: ["site/**", "etfs.csv", "scripts/**", ".github/workflows/update.yml"]
+    paths: ["site/**"]   # front-end changes redeploy; pipeline changes need a manual run
   workflow_dispatch:
     inputs:
       start:
@@ -30,10 +33,14 @@ concurrency:
   group: update-13f
   cancel-in-progress: false
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  DATA_TAG: data
+
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,37 +49,43 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
 
+      - name: Restore data from release
+        run: |
+          mkdir -p data/raw
+          if gh release view "$DATA_TAG" >/dev/null 2>&1; then
+            gh release download "$DATA_TAG" -D data/raw --clobber || echo "Release has no assets yet"
+          else
+            gh release create "$DATA_TAG" --title "13F data cache" --latest=false \
+              --notes "Filtered SEC Form 13F extracts and the OpenFIGI CUSIP cache used to build the site. Managed by the Update 13F data workflow."
+          fi
+          rm -f data/raw/.changed
+          ls -la data/raw | head -40
+
       - name: Fetch new SEC 13F data sets
         env:
-          # Settings -> Secrets and variables -> Actions -> Secrets: "Your Name you@example.com"
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          OPENFIGI_API_KEY: ${{ secrets.OPENFIGI_API_KEY }}
         run: |
           python scripts/pipeline.py fetch \
             --start "${{ inputs.start || '2024-06-01' }}" \
             --max "${{ inputs.max || '0' }}" \
             ${{ inputs.force && '--force' || '' }}
 
-      # Save downloaded data first, so a build failure never wastes a download
-      - name: Commit raw data
+      # Upload even if a later step fails, so downloads are never wasted
+      - name: Save changed data to release
+        if: always()
         run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then echo "No new raw data"; else
-            git commit -m "Add SEC 13F raw data ($(date -u +%Y-%m-%d))"
-            git pull --rebase && git push
+          if [ -s data/raw/.changed ]; then
+            cd data/raw && gh release upload "$DATA_TAG" $(cat .changed) --clobber
+          else
+            echo "Nothing new to upload"
           fi
 
       - name: Build site data
         run: python scripts/pipeline.py build
 
-      - name: Commit site data
-        run: |
-          git add site/data
-          if git diff --cached --quiet; then echo "No site data changes"; else
-            git commit -m "Rebuild site data ($(date -u +%Y-%m-%d))"
-            git pull --rebase && git push
-          fi
+      - name: Site size
+        run: du -sh site site/data site/data/* | sort -h | tail -8
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

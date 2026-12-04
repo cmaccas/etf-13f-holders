@@ -182,7 +182,11 @@ ETN_RX = re.compile(r"\bETNS?\d*\b|^IPATH\b|^MICROSECTORS\b|^UBS AG\b|^BARCLAYS\
 
 
 def is_etf(m: dict | None) -> bool:
-    return bool(m) and m.get("status") == "ok" and m.get("securityType") == "ETP" and not ETN_RX.search(m.get("name", "").upper())
+    if not m:
+        return False
+    if m.get("status") == "textetf":
+        return True
+    return m.get("status") == "ok" and m.get("securityType") == "ETP" and not ETN_RX.search(m.get("name", "").upper())
 
 
 def norm_cusip(s: pd.Series) -> pd.Series:
@@ -215,11 +219,22 @@ def extract(zip_path: Path, name: str, cache: dict) -> dict:
         subs = subs[SUB_COLS]
         accs = set(subs["ACCESSION_NUMBER"])
 
-        # pass 1: every distinct CUSIP -> OpenFIGI (cached)
-        seen: set[str] = set()
-        for chunk in read_table(zf, "INFOTABLE", usecols=["CUSIP"], chunksize=1_000_000):
-            seen.update(norm_cusip(chunk["CUSIP"]).unique())
+        # pass 1: every distinct CUSIP -> OpenFIGI (cached), plus a sample description and row count
+        seen: dict[str, str] = {}
+        counts: Counter = Counter()
+        for chunk in read_table(zf, "INFOTABLE", usecols=["CUSIP", "NAMEOFISSUER", "TITLEOFCLASS"], chunksize=1_000_000):
+            cu = norm_cusip(chunk["CUSIP"])
+            counts.update(cu.value_counts().to_dict())
+            d = pd.DataFrame({"c": cu, "d": chunk["NAMEOFISSUER"].fillna("").str.strip() + " | " + chunk["TITLEOFCLASS"].fillna("").str.strip()})
+            for c, desc in d.drop_duplicates("c").itertuples(index=False):
+                seen.setdefault(c, desc)
         figi.map_cusips([c for c in seen if len(c) == 9], cache, FIGI_CACHE)
+        # ETFs OpenFIGI doesn't know: recognise them from the reported issuer/class text
+        for c, desc in seen.items():
+            m = cache.get(c)
+            if m and m.get("status") == "none" and figi.ETF_TEXT.search(desc.upper()) and not ETN_RX.search(desc.upper()):
+                cache[c] = {**m, "status": "textetf", "securityType": "ETP", "ticker": "", "name": figi.text_name(desc),
+                            "via": "13f-text", "rows": str(counts[c])}
         # first 8 chars identify the issue (9th is a check digit), so match on them
         etf8 = {c[:8]: c for c in seen if len(c) == 9 and is_etf(cache.get(c))}
 
@@ -285,6 +300,10 @@ def cmd_fetch(args) -> None:
         n_done += 1
         time.sleep(1)
     log(f"Fetched {n_done} new data set(s).")
+    before = sum(1 for m in cache.values() if m.get("via") == "search")
+    figi.resolve_text_etfs(cache, FIGI_CACHE, budget_s=args.search_minutes * 60)
+    if sum(1 for m in cache.values() if m.get("via") == "search") != before or n_done:
+        mark_changed("figi_cache.csv")
 
 
 # --------------------------------------------------------------------------- build
@@ -350,9 +369,8 @@ def cmd_build(args) -> None:
         aggs.append(h.groupby(["CUSIP", "CIK", "period"], as_index=False)[["shares", "value"]].sum())
         log(f"  {n}: {len(h):,} rows")
     agg = pd.concat(aggs, ignore_index=True)
-    tick = {c: (cache.get(c) or {}).get("ticker", "") for c in agg["CUSIP"].unique()}
+    tick = {c: (cache.get(c) or {}).get("ticker") or c for c in agg["CUSIP"].unique()}  # CUSIP if no ticker yet
     agg["ticker"] = agg["CUSIP"].map(tick)
-    agg = agg[agg["ticker"] != ""]
     meta_cusips = agg.groupby("ticker")["CUSIP"].agg(lambda s: sorted(set(s))).to_dict()
     agg = agg.groupby(["ticker", "CIK", "period"], as_index=False)[["shares", "value"]].sum()
     agg = agg[agg["shares"] > 0]
@@ -375,7 +393,8 @@ def cmd_build(args) -> None:
         nm = overrides.get(tk) or classify.display_name(raw)
         text = f"{raw} {nm}"
         return {"ticker": tk, "name": nm, "cusips": cs, "issuer": classify.issuer(text),
-                "asset": classify.asset_class(text), "lev": classify.leveraged(text)}
+                "asset": classify.asset_class(text), "lev": classify.leveraged(text),
+                "noticker": tk in cs}
 
     # ---- clean output dirs
     for sub in ("etf", "filer"):
@@ -415,6 +434,7 @@ def cmd_build(args) -> None:
              "totals": totals, "holders": rows}, separators=(",", ":")))
         last, prev = totals[-1], (totals[-2] if nP > 1 else {})
         index_rows.append({"t": tk, "n": md["name"], "i": md["issuer"], "a": md["asset"], "l": int(md["lev"]),
+                           **({"nt": 1} if md["noticker"] else {}), "c": md["cusips"][0],
                            "h": last["holders"], "v": last["value"], "ph": prev.get("holders"), "pv": prev.get("value"),
                            "tr": [t["holders"] for t in totals], "px": p})
     log(f"Wrote {len(index_rows):,} ETF files")
@@ -567,6 +587,7 @@ def main():
     f.add_argument("--force", action="store_true", help="reprocess data sets already in the manifest")
     f.add_argument("--max", type=int, default=0, help="process at most N new data sets this run")
     f.add_argument("--local", nargs="*", help="process local zip file(s) instead of downloading")
+    f.add_argument("--search-minutes", type=float, default=25, help="time budget for OpenFIGI ticker searches")
     b = sp.add_parser("build", help="build site JSON from data/raw")
     b.add_argument("--max-periods", type=int, default=0, help="keep only the most recent N quarters")
     q = sp.add_parser("find-cusip", help="look up CUSIPs by name in a data set")

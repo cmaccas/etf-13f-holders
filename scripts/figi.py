@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -19,7 +20,7 @@ MESSAGES: Counter = Counter()  # (status, message) -> count, for diagnostics
 
 URL = "https://api.openfigi.com/v3/mapping"
 FIELDS = ["cusip", "status", "ticker", "name", "securityType", "securityType2", "marketSector",
-          "exchCode", "figi", "compositeFIGI", "mapped", "via", "isin_tried"]
+          "exchCode", "figi", "compositeFIGI", "mapped", "via", "rows", "search_tried"]
 
 
 def log(*a):
@@ -139,3 +140,79 @@ def map_cusips(cusips, cache: dict[str, dict], cache_path: Path | None = None, _
         time.sleep(30)
         map_cusips(errs, cache, cache_path, _retry=False)
     return len(todo)
+
+
+# --------------------------------------------------------------------------- 13F-text ETFs
+# Some US ETFs (e.g. many Dimensional funds) are missing from OpenFIGI's CUSIP index.
+# Those are recognised from the issuer/class text filers report, kept as status "textetf",
+# and we try to find their ticker with OpenFIGI's name search (slow, rate-limited, cached).
+SEARCH_URL = "https://api.openfigi.com/v3/search"
+ETF_TEXT = re.compile(r"\bETFS?\b|\bETF TR|EXCHANGE TRADED|^ISHARES\b|^SPDR\b|SELECT SECTOR|^PROSHARES\b|^DIREXION\b|"
+                      r"^INVESCO EXCH|^SCHWAB STRATEGIC|^WISDOMTREE\b|^GLOBAL X\b|^VANECK\b|^DIMENSIONAL ETF|"
+                      r"^J P MORGAN EXCHANGE|^FIRST TR EXCHANGE")
+_DROP = re.compile(r"\b(TR|TRUST|FDS|FD|FUNDS?|SER|SHS|SHARES|COM|ETF|ETFS|INC|II|III|THE)\b")
+
+
+def _norm(s: str) -> str:
+    s = re.sub(r"[^A-Z0-9 ]", " ", s.upper())
+    return re.sub(r"\s+", " ", _DROP.sub(" ", s)).strip()
+
+
+def text_name(desc: str) -> str:
+    nm, _, tc = desc.partition(" | ")
+    tc = re.sub(r"^(SHS|COM|SH BEN INT|UNIT)$", "", tc.strip(), flags=re.I)
+    return f"{nm.strip()} {tc}".strip()
+
+
+def search_ticker(query: str, hdr: dict) -> tuple[str, str] | None:
+    """Exact normalised-name match wins; otherwise accept a single ETP whose name starts with the query."""
+    import requests
+
+    for attempt in range(6):
+        r = requests.post(SEARCH_URL, json={"query": query, "exchCode": "US"}, headers=hdr, timeout=30)
+        if r.status_code == 429:
+            time.sleep(max(float(r.headers.get("ratelimit-reset", 0) or 0), 12) + 3 * attempt)
+            continue
+        r.raise_for_status()
+        break
+    else:
+        raise RuntimeError("OpenFIGI search: rate limited")
+    q = _norm(query)
+    hits = [h for h in r.json().get("data", []) if h.get("securityType") == "ETP" and h.get("ticker")]
+    exact = [h for h in hits if _norm(h.get("name", "")) == q]
+    if len({h["ticker"] for h in exact}) == 1:
+        return exact[0]["ticker"], exact[0]["name"]
+    pref = {h["ticker"]: h for h in hits if _norm(h.get("name", "")).startswith(q)}
+    if len(pref) == 1:
+        h = next(iter(pref.values()))
+        return h["ticker"], h["name"]
+    return None
+
+
+def resolve_text_etfs(cache: dict, cache_path: Path | None, budget_s: float = 1500) -> None:
+    key = os.environ.get("OPENFIGI_API_KEY", "").strip()
+    hdr = {"Content-Type": "application/json", **({"X-OPENFIGI-APIKEY": key} if key else {})}
+    todo = [c for c, m in cache.items() if m.get("status") == "textetf" and not m.get("search_tried")]
+    todo.sort(key=lambda c: -int(cache[c].get("rows") or 0))
+    if not todo:
+        return
+    gap = 3.2 if key else 12.5
+    t0, found, n = time.time(), 0, 0
+    log(f"OpenFIGI search: looking up tickers for {len(todo):,} ETFs missing from the CUSIP index (budget {budget_s / 60:.0f} min)")
+    for c in todo:
+        if time.time() - t0 > budget_s:
+            break
+        q = _norm(cache[c]["name"])
+        res = search_ticker(q, hdr) if q else None
+        n += 1
+        cache[c]["search_tried"] = "1"
+        if res:
+            cache[c]["ticker"], cache[c]["name"], cache[c]["via"] = res[0], res[1], "search"
+            found += 1
+        if cache_path and n % 25 == 0:
+            save_cache(cache_path, cache)
+        time.sleep(gap)
+    left = len(todo) - n
+    log(f"  searched {n:,}: ticker found for {found:,}; {left:,} left for later runs")
+    if cache_path:
+        save_cache(cache_path, cache)

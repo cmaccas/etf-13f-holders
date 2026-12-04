@@ -81,3 +81,6 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 28px 32px; color: var(--t
 .also { flex: 1; min-width: 320px; }
 .also table { width: 100%; }
 .also h2 { margin-bottom: 2px; }
+.chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.small { font-size: 12px; margin: 10px 0 0; }
+.toolbar #hq { min-width: 220px; }

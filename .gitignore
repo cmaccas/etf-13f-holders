@@ -3,3 +3,6 @@ __pycache__/
 *.zip
 .venv/
 .DS_Store
+# generated / stored on the "data" release, not in git
+data/raw/
+site/data/

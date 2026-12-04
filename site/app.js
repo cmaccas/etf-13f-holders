@@ -4,6 +4,11 @@
   const $ = (s, el = document) => el.querySelector(s);
   const app = $("#app"), tip = $("#tip");
   let INDEX = null, FILERS = null;
+  const ETF = {};  // ticker (or CUSIP for funds without a ticker) -> index row
+  const fileId = t => encodeURIComponent(t.replace(/\//g, "_"));
+  const pxOf = (tk, j) => (ETF[tk] && ETF[tk].px[j]) || 0;
+  const vals = (tk, sh) => sh.map((v, j) => v == null ? null : v * pxOf(tk, j));
+  const shownTk = e => e && e.nt ? "no ticker" : (e ? e.t : "");
   const cache = {};
 
   // ---------- formatting
@@ -50,7 +55,7 @@
     if (!r.ok) throw new Error(url + " " + r.status);
     return r.json();
   }
-  const loadETF = t => cache[t] || (cache[t] = getJSON(`data/etf/${encodeURIComponent(t)}.json`));
+  const loadETF = t => cache[t] || (cache[t] = getJSON(`data/etf/${fileId(t)}.json`));
 
   // ---------- charts (single-series bar, one axis, hover tooltip)
   function barChart(labels, values, { fmt = fmtShort, tipFmt = fmtN, sel = -1, onPick } = {}) {
@@ -99,12 +104,14 @@
   function matches(text) {
     const t = text.trim().toLowerCase();
     if (!t || !INDEX) return [];
-    const etfs = INDEX.etfs.map(e => {
-      const tk = e.ticker.toLowerCase(), nm = e.name.toLowerCase();
-      const score = tk === t ? 0 : tk.startsWith(t) ? 1 : nm.includes(t) ? 2 : e.cusip.toLowerCase().startsWith(t) ? 3 : 9;
-      return [score, e];
-    }).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].ticker.localeCompare(b[1].ticker)).slice(0, 6)
-      .map(x => ({ hash: "#/" + x[1].ticker, label: x[1].ticker, text: x[1].name }));
+    const etfs = [];
+    for (const e of INDEX.etfs) {  // INDEX.etfs is sorted by value, so ties favour bigger funds
+      const tk = e.t.toLowerCase(), nm = e.n.toLowerCase();
+      const score = (!e.nt && tk === t) ? 0 : (!e.nt && tk.startsWith(t)) ? 1 : nm.includes(t) ? 2 : e.c.toLowerCase().startsWith(t) ? 3 : 9;
+      if (score < 9) etfs.push([score, e]);
+    }
+    etfs.sort((a, b) => a[0] - b[0]);
+    const etfHits = etfs.slice(0, 6).map(([, e]) => ({ hash: "#/" + e.t, label: e.nt ? "—" : e.t, text: esc(e.n), sub: e.i }));
     let holders = [];
     if (FILERS && t.length >= 2) {
       // FILERS is sorted by tracked-ETF value, so the first matches are the biggest managers
@@ -114,7 +121,7 @@
         if (holders.length >= 6) break;
       }
     }
-    return etfs.concat(holders);
+    return etfHits.concat(holders);
   }
   function renderSug() {
     sugItems = matches(q.value);
@@ -135,44 +142,67 @@
   const go = t => goHash("#/" + t);
 
   // ---------- home
-  let homeSort = { k: "value", dir: -1 };
+  const hs = { sort: { k: "v", dir: -1 }, issuer: "", asset: "", lev: true, q: "", limit: 100 };
   function renderHome() {
     document.title = "ETF 13F Holders";
-    const P = INDEX.periods, last = P[P.length - 1], prev = P[P.length - 2];
-    if (!P.length) {
-      app.innerHTML = `<div class="warn">No data yet. Run the <b>Update 13F data</b> GitHub Action (Actions tab → Run workflow) to pull filings from the SEC.</div>` + homeTable();
-      return;
-    }
+    const P = INDEX.periods;
+    if (!P.length) { app.innerHTML = `<div class="warn">No data yet. Run the <b>Update 13F data</b> GitHub Action to pull filings from the SEC.</div>`; return; }
+    const issuers = Object.entries(INDEX.etfs.reduce((m, e) => (m[e.i] = (m[e.i] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
+    const assets = Object.entries(INDEX.etfs.reduce((m, e) => (m[e.a] = (m[e.a] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
     app.innerHTML = `
-      <h1>Who holds these ETFs?</h1>
-      <p class="sub">${INDEX.etfs.length} ETFs · latest 13F quarter <b>${last}</b> · ${fmtN(INDEX.filers.at(-1))} 13F filers that quarter · history back to ${P[0]}</p>
-      <div class="card">${homeTable(prev)}</div>`;
-    app.querySelectorAll("th[data-k]").forEach(th => th.addEventListener("click", () => {
-      const k = th.dataset.k; homeSort = { k, dir: homeSort.k === k ? -homeSort.dir : (k === "ticker" || k === "name" ? 1 : -1) }; renderHome();
-    }));
-    app.querySelectorAll("tr.row").forEach(tr => tr.addEventListener("click", () => go(tr.dataset.t)));
+      <h1>Who holds US-listed ETFs?</h1>
+      <p class="sub">${fmtN(INDEX.etfs.length)} ETFs held by ${fmtN(FILERS ? FILERS.length : INDEX.filers.at(-1))} 13F filers · latest 13F quarter <b>${P.at(-1)}</b> · history back to ${P[0]}</p>
+      <div class="card">
+        <div class="toolbar">
+          <input id="hq" type="search" placeholder="Filter by ticker or name" value="${esc(hs.q)}">
+          <select id="hi" aria-label="Issuer"><option value="">All issuers</option>${issuers.map(([k, n]) => `<option value="${esc(k)}" ${hs.issuer === k ? "selected" : ""}>${esc(k)} (${n})</option>`).join("")}</select>
+          <select id="ha" aria-label="Asset class"><option value="">All asset classes</option>${assets.map(([k, n]) => `<option value="${esc(k)}" ${hs.asset === k ? "selected" : ""}>${esc(k)} (${n})</option>`).join("")}</select>
+          <label class="chk"><input type="checkbox" id="hl" ${hs.lev ? "checked" : ""}> Include leveraged / inverse</label>
+          <span class="muted" id="hcount"></span>
+        </div>
+        <div id="htable"></div>
+        <p class="muted small">Issuer and asset class are inferred from fund names and are approximate.</p>
+      </div>`;
+    const redraw = () => { hs.limit = 100; drawHomeTable(); };
+    const hq = $("#hq");
+    hq.addEventListener("input", () => { hs.q = hq.value; redraw(); });
+    $("#hi").addEventListener("change", e => { hs.issuer = e.target.value; redraw(); });
+    $("#ha").addEventListener("change", e => { hs.asset = e.target.value; redraw(); });
+    $("#hl").addEventListener("change", e => { hs.lev = e.target.checked; redraw(); });
+    drawHomeTable();
   }
-  function homeTable(prev) {
-    const rows = INDEX.etfs.map(e => ({ ...e, dh: e.prev_holders != null ? e.holders - e.prev_holders : null, dv: pct(e.value, e.prev_value) }));
-    const { k, dir } = homeSort;
+  function drawHomeTable() {
+    const P = INDEX.periods, prev = P.at(-2), q = hs.q.trim().toLowerCase();
+    let rows = INDEX.etfs.filter(e => (!hs.issuer || e.i === hs.issuer) && (!hs.asset || e.a === hs.asset) && (hs.lev || !e.l)
+      && (!q || e.t.toLowerCase().includes(q) || e.n.toLowerCase().includes(q)));
+    rows = rows.map(e => ({ e, t: e.t, n: e.n, h: e.h, v: e.v, dh: e.ph != null ? e.h - e.ph : null, dv: pct(e.v, e.pv) }));
+    const { k, dir } = hs.sort;
     rows.sort((a, b) => { const x = a[k], y = b[k]; return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1e18) - (y ?? -1e18)) * dir; });
-    const arrow = key => key === k ? (dir > 0 ? " ↑" : " ↓") : "";
-    return `<table><thead><tr>
-      <th class="l" data-k="ticker">Ticker${arrow("ticker")}</th><th class="l" data-k="name">Name${arrow("name")}</th>
-      <th data-k="holders">13F holders${arrow("holders")}</th><th data-k="dh">Δ holders${prev ? " vs " + prev : ""}${arrow("dh")}</th>
-      <th data-k="value">Reported value${arrow("value")}</th><th data-k="dv">Δ value${arrow("dv")}</th><th>Holders trend</th>
-    </tr></thead><tbody>${rows.map(e => `<tr class="row" data-t="${e.ticker}">
-      <td class="l"><a href="#/${e.ticker}"><b>${e.ticker}</b></a></td><td class="l">${esc(e.name)}</td>
-      <td>${fmtN(e.holders)}</td><td class="${cls(e.dh)}">${e.dh == null ? "–" : (e.dh > 0 ? "+" : "") + fmtN(e.dh)}</td>
-      <td>${fmtUSD(e.value)}</td><td class="${cls(e.dv)}">${fmtPct(e.dv)}</td><td>${spark(e.trend || [])}</td></tr>`).join("")}</tbody></table>`;
+    $("#hcount").textContent = `${fmtN(rows.length)} ETFs`;
+    const shown = rows.slice(0, hs.limit), arrow = key => key === k ? (dir > 0 ? " ↑" : " ↓") : "";
+    $("#htable").innerHTML = `<table><thead><tr>
+      <th class="l" data-k="t">Ticker${arrow("t")}</th><th class="l" data-k="n">Name${arrow("n")}</th><th class="l">Issuer</th><th class="l">Asset class</th>
+      <th data-k="h">13F holders${arrow("h")}</th><th data-k="dh">Δ holders${prev ? " vs " + prev : ""}${arrow("dh")}</th>
+      <th data-k="v">Value held${arrow("v")}</th><th data-k="dv">Δ value${arrow("dv")}</th><th>Holders trend</th>
+    </tr></thead><tbody>${shown.map(({ e, dh, dv }) => `<tr class="row" data-t="${esc(e.t)}">
+      <td class="l"><a href="#/${esc(e.t)}"><b>${e.nt ? '<span class="muted">no ticker</span>' : esc(e.t)}</b></a></td><td class="l">${esc(e.n)}${e.l ? ' <span class="badge">lev/inv</span>' : ""}</td>
+      <td class="l">${esc(e.i)}</td><td class="l">${esc(e.a)}</td>
+      <td>${fmtN(e.h)}</td><td class="${cls(dh)}">${dh == null ? "–" : (dh > 0 ? "+" : "") + fmtN(dh)}</td>
+      <td>${fmtUSD(e.v)}</td><td class="${cls(dv)}">${fmtPct(dv)}</td><td>${spark(e.tr || [])}</td></tr>`).join("") || `<tr><td class="l" colspan="9">No ETFs match.</td></tr>`}</tbody></table>
+      ${rows.length > shown.length ? `<div class="more"><button id="hmore">Show more (${fmtN(rows.length - shown.length)} remaining)</button></div>` : ""}`;
+    $("#htable").querySelectorAll("th[data-k]").forEach(th => th.addEventListener("click", () => {
+      const key = th.dataset.k; hs.sort = { k: key, dir: hs.sort.k === key ? -hs.sort.dir : (key === "t" || key === "n" ? 1 : -1) }; drawHomeTable();
+    }));
+    $("#htable").querySelectorAll("tr.row").forEach(tr => tr.addEventListener("click", e => { if (!e.target.closest("a")) go(tr.dataset.t); }));
+    $("#hmore")?.addEventListener("click", () => { hs.limit += 200; drawHomeTable(); });
   }
 
   // ---------- ETF page
   const state = { sel: null, filter: "all", sort: { k: "shares", dir: -1 }, find: "", limit: 100, open: new Set() };
   async function renderETF(ticker) {
-    const meta = INDEX.etfs.find(e => e.ticker === ticker);
+    const meta = ETF[ticker];
     if (!meta) { app.innerHTML = `<p>Unknown ETF “${esc(ticker)}”. <a href="#/">Back to list</a></p>`; return; }
-    document.title = `${ticker} 13F holders`;
+    document.title = `${meta.nt ? meta.n : ticker} 13F holders`;
     app.innerHTML = `<p class="muted">Loading ${esc(ticker)}…</p>`;
     let d;
     try { d = await loadETF(ticker); } catch (e) { app.innerHTML = `<div class="warn">No data file for ${esc(ticker)} yet.</div>`; return; }
@@ -193,8 +223,8 @@
 
   function drawETF(d) {
     const i = state.sel, P = d.periods, T = d.totals[i] || { holders: 0, shares: 0, value: 0 }, Tp = d.totals[i - 1];
-    const rows = d.holders.map(([cik, name, sh, val]) => {
-      const st = classify(sh, i);
+    const rows = d.holders.map(([cik, name, sh]) => {
+      const st = classify(sh, i), val = sh.map((v, j) => v == null ? null : v * (d.px[j] || 0));
       return st && { cik, name, sh, val, st, shares: sh[i] || 0, value: val[i] || 0, prev: i > 0 ? sh[i - 1] : null,
         chg: i > 0 && (sh[i - 1] != null) && sh[i] != null ? (sh[i] || 0) - (sh[i - 1] || 0) : null };
     }).filter(Boolean);
@@ -212,14 +242,14 @@
 
     app.innerHTML = `
       <p class="muted"><a href="#/">All ETFs</a></p>
-      <h1>${esc(d.name)}<span class="tk">${d.ticker}</span></h1>
-      <p class="sub">CUSIP ${d.cusip} · 13F quarter ending ${d.period_ends[i]} ·
+      <h1>${esc(d.name)}<span class="tk">${d.noticker ? "no ticker" : esc(d.ticker)}</span></h1>
+      <p class="sub">${esc(d.issuer)} · ${esc(d.asset)}${d.lev ? " · leveraged/inverse" : ""} · CUSIP ${d.cusips.join(", ")} · 13F quarter ending ${d.period_ends[i]} ·
         <label>Quarter <select id="psel">${P.map((p, j) => `<option value="${j}" ${j === i ? "selected" : ""}>${p}${j === P.length - 1 ? " (latest)" : ""}</option>`).join("")}</select></label></p>
       ${filedNote}
       <div class="tiles">
         <div class="tile"><div class="k">13F holders</div><div class="v">${fmtN(T.holders)}</div><div class="d ${cls(dHold)}">${dHold == null ? "&nbsp;" : (dHold > 0 ? "+" : "") + fmtN(dHold) + " vs " + P[i - 1]}</div></div>
         <div class="tile"><div class="k">Shares held by 13F filers</div><div class="v">${fmtShort(T.shares)}</div><div class="d ${cls(dSh)}">${dSh == null ? "&nbsp;" : fmtPct(dSh) + " vs " + P[i - 1]}</div></div>
-        <div class="tile"><div class="k">Reported value</div><div class="v">${fmtUSD(T.value)}</div><div class="d ${cls(dVal)}">${dVal == null ? "&nbsp;" : fmtPct(dVal) + " vs " + P[i - 1]}</div></div>
+        <div class="tile"><div class="k">Value held</div><div class="v">${fmtUSD(T.value)}</div><div class="d ${cls(dVal)}">${dVal == null ? "&nbsp;" : fmtPct(dVal) + " vs " + P[i - 1]}</div></div>
         <div class="tile"><div class="k">New / exited holders</div><div class="v"><span class="up">+${counts.new}</span> / <span class="down">−${counts.exit}</span></div><div class="d">${counts.add} added · ${counts.red} reduced</div></div>
       </div>
       <div class="charts">
@@ -273,41 +303,43 @@
     const cik = el.dataset.cik, i = +el.dataset.i, self = el.dataset.self;
     let f;
     try { f = await loadFiler(cik); } catch (e) { el.innerHTML = `<p class="muted">Couldn't load this manager's other holdings.</p>`; return; }
-    const P = f.periods, held = f.positions.filter(p => (p[1][i] || 0) > 0);
+    const P = f.periods, held = f.positions.filter(p => (p[1][i] || 0) > 0).map(([tk, sh]) => [tk, sh, vals(tk, sh)]);
     const total = held.reduce((a, p) => a + p[2][i], 0), others = held.filter(p => p[0] !== self);
     const top = others.slice().sort((a, b) => b[2][i] - a[2][i]).slice(0, 12);
-    el.innerHTML = `<h2>Other tracked ETFs this manager holds · ${P[i]}</h2>
-      <p class="muted">${others.length} of the other ${INDEX.etfs.length - 1} ETFs we track · ${fmtUSD(total)} across all ${held.length}</p>
+    el.innerHTML = `<h2>Other ETFs this manager holds · ${P[i]}</h2>
+      <p class="muted">${fmtN(others.length)} other ETFs · ${fmtUSD(total)} across all ${fmtN(held.length)} ETFs it holds</p>
       ${top.length ? `<table><thead><tr><th class="l">ETF</th><th>Shares</th><th>Value</th>${i > 0 ? "<th>Δ shares</th>" : ""}</tr></thead><tbody>
       ${top.map(([tk, sh, val]) => { const dl = i > 0 && sh[i - 1] != null ? sh[i] - sh[i - 1] : null;
-        return `<tr><td class="l"><a href="#/${tk}"><b>${tk}</b></a> <span class="muted">${esc(etfName(tk))}</span></td><td>${fmtN(sh[i])}</td><td>${fmtUSD(val[i])}</td>${i > 0 ? `<td class="${cls(dl)}">${dl == null ? "–" : sh[i - 1] === 0 ? "new" : (dl > 0 ? "+" : "") + fmtN(dl)}</td>` : ""}</tr>`; }).join("")}
+        return `<tr><td class="l"><a href="#/${esc(tk)}"><b>${esc(shownTk(ETF[tk]))}</b></a> <span class="muted">${esc(etfName(tk))}</span></td><td>${fmtN(sh[i])}</td><td>${fmtUSD(val[i])}</td>${i > 0 ? `<td class="${cls(dl)}">${dl == null ? "–" : sh[i - 1] === 0 ? "new" : (dl > 0 ? "+" : "") + fmtN(dl)}</td>` : ""}</tr>`; }).join("")}
       </tbody></table>` : ""}
       <p><a href="#/holder/${cik}">See all of this manager's ETF holdings and history →</a> · <a href="${edgar(cik)}" target="_blank" rel="noopener">13F filings on EDGAR ↗</a></p>`;
   }
-  const etfName = tk => (INDEX.etfs.find(e => e.ticker === tk) || {}).name || "";
+  const etfName = tk => (ETF[tk] || {}).n || "";
 
   // ---------- holder page
-  const hstate = { cik: null, sel: 0, filter: "all", sort: { k: "value", dir: -1 } };
+  const hstate = { cik: null, sel: 0, filter: "all", sort: { k: "value", dir: -1 }, limit: 100 };
   async function renderHolder(cik) {
     app.innerHTML = `<p class="muted">Loading…</p>`;
     let f;
     try { f = await loadFiler(cik); } catch (e) { app.innerHTML = `<div class="warn">No tracked-ETF holdings found for CIK ${esc(cik)}. <a href="#/">Back</a></div>`; return; }
-    if (hstate.cik !== cik) Object.assign(hstate, { cik, sel: f.periods.length - 1, filter: "all" });
+    if (hstate.cik !== cik) Object.assign(hstate, { cik, sel: f.periods.length - 1, filter: "all", limit: 100 });
     document.title = `${title(f.name).replace(/<[^>]+>/g, "")} · ETF holdings`;
     drawHolder(f);
   }
   function drawHolder(f) {
     const P = f.periods, i = hstate.sel, filed = f.filed[i];
-    const rows = f.positions.map(([tk, sh, val]) => ({ tk, name: etfName(tk), sh, val, st: classify(sh, i),
+    const pos = f.positions.map(([tk, sh]) => [tk, sh, vals(tk, sh)]);
+    const rows = pos.map(([tk, sh, val]) => ({ tk, name: etfName(tk), sh, val, st: classify(sh, i),
       shares: sh[i] || 0, value: val[i] || 0, chg: i > 0 && sh[i - 1] != null && sh[i] != null ? sh[i] - sh[i - 1] : null })).filter(r => r.st);
-    const totals = P.map((_, j) => f.positions.reduce((a, p) => a + ((p[1][j] || 0) > 0 ? p[2][j] : 0), 0));
-    const counts = P.map((_, j) => f.positions.filter(p => (p[1][j] || 0) > 0).length);
+    const totals = P.map((_, j) => pos.reduce((a, p) => a + ((p[1][j] || 0) > 0 ? p[2][j] : 0), 0));
+    const counts = P.map((_, j) => pos.filter(p => (p[1][j] || 0) > 0).length);
     const tot = totals[i];
     rows.forEach(r => { r.pct = tot ? r.value / tot * 100 : 0; r.chgPct = r.chg != null && r.sh[i - 1] > 0 ? r.chg / r.sh[i - 1] * 100 : null; });
     const c = { all: 0, new: 0, add: 0, red: 0, exit: 0 };
     rows.forEach(r => { if (r.shares > 0) c.all++; if (c[r.st] != null) c[r.st]++; });
     const F = hstate.filter;
     const view = rows.filter(r => F === "all" ? r.shares > 0 : r.st === F);
+    const shownRows = () => view.slice(0, hstate.limit);
     const { k, dir } = hstate.sort;
     view.sort((a, b) => { const x = a[k], y = b[k]; return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1e18) - (y ?? -1e18)) * dir; });
     const arrow = key => key === k ? (dir > 0 ? " ↑" : " ↓") : "";
@@ -319,13 +351,13 @@
         <label>Quarter <select id="hpsel">${P.map((p, j) => `<option value="${j}" ${j === i ? "selected" : ""}>${p}${j === P.length - 1 ? " (latest)" : ""}</option>`).join("")}</select></label></p>
       ${filed ? "" : `<div class="warn">No 13F from this manager for ${P[i]} yet.</div>`}
       <div class="tiles">
-        <div class="tile"><div class="k">Tracked ETFs held</div><div class="v">${counts[i]} <span class="muted" style="font-size:14px">of ${INDEX.etfs.length}</span></div><div class="d ${cls(dCount)}">${dCount == null ? "&nbsp;" : (dCount > 0 ? "+" : "") + dCount + " vs " + P[i - 1]}</div></div>
-        <div class="tile"><div class="k">Value in tracked ETFs</div><div class="v">${fmtUSD(tot)}</div><div class="d ${cls(dTot)}">${dTot == null ? "&nbsp;" : fmtPct(dTot) + " vs " + P[i - 1]}</div></div>
+        <div class="tile"><div class="k">ETFs held</div><div class="v">${fmtN(counts[i])}</div><div class="d ${cls(dCount)}">${dCount == null ? "&nbsp;" : (dCount > 0 ? "+" : "") + dCount + " vs " + P[i - 1]}</div></div>
+        <div class="tile"><div class="k">Value in ETFs</div><div class="v">${fmtUSD(tot)}</div><div class="d ${cls(dTot)}">${dTot == null ? "&nbsp;" : fmtPct(dTot) + " vs " + P[i - 1]}</div></div>
         <div class="tile"><div class="k">New / exited ETFs</div><div class="v"><span class="up">+${c.new}</span> / <span class="down">−${c.exit}</span></div><div class="d">${c.add} added · ${c.red} reduced</div></div>
       </div>
       <div class="charts">
-        <div class="card chart"><h2>Value in tracked ETFs</h2><div id="hc1"></div></div>
-        <div class="card chart"><h2>Number of tracked ETFs held</h2><div id="hc2"></div></div>
+        <div class="card chart"><h2>Value in ETFs</h2><div id="hc1"></div></div>
+        <div class="card chart"><h2>Number of ETFs held</h2><div id="hc2"></div></div>
       </div>
       <div class="card">
         <div class="toolbar"><div class="seg" role="group" aria-label="Filter ETFs">
@@ -334,21 +366,23 @@
         </div></div>
         <table><thead><tr>
           <th class="l" data-hk="tk">ETF${arrow("tk")}</th><th class="l" data-hk="name">Name${arrow("name")}</th>
-          <th data-hk="shares">Shares${arrow("shares")}</th><th data-hk="value">Value${arrow("value")}</th><th data-hk="pct">% of tracked${arrow("pct")}</th>
+          <th data-hk="shares">Shares${arrow("shares")}</th><th data-hk="value">Value${arrow("value")}</th><th data-hk="pct">% of ETF value${arrow("pct")}</th>
           ${i > 0 ? `<th data-hk="chg">Δ shares vs ${P[i - 1]}${arrow("chg")}</th><th data-hk="chgPct">Δ %${arrow("chgPct")}</th>` : ""}
           <th>History</th><th class="l">Status</th></tr></thead><tbody>
-          ${view.map(r => `<tr class="row" data-t="${r.tk}"><td class="l"><a href="#/${r.tk}"><b>${r.tk}</b></a></td><td class="l">${esc(r.name)}</td>
+          ${shownRows().map(r => `<tr class="row" data-t="${esc(r.tk)}"><td class="l"><a href="#/${esc(r.tk)}"><b>${esc(shownTk(ETF[r.tk]))}</b></a></td><td class="l">${esc(r.name)}</td>
             <td>${fmtN(r.shares)}</td><td>${fmtUSD(r.value)}</td><td>${r.shares ? r.pct.toFixed(1) + "%" : "–"}</td>
             ${i > 0 ? `<td class="${cls(r.chg)}">${r.chg == null ? "–" : (r.chg > 0 ? "+" : "") + fmtN(r.chg)}</td><td class="${cls(r.chgPct)}">${r.st === "new" ? "new" : fmtPct(r.chgPct)}</td>` : ""}
             <td>${spark(r.sh.slice(0, i + 1))}</td><td class="l">${LABEL[r.st] ? `<span class="badge ${r.st}">${LABEL[r.st]}</span>` : ""}</td></tr>`).join("")
             || `<tr><td class="l" colspan="9">Nothing here.</td></tr>`}
         </tbody></table>
+        ${view.length > hstate.limit ? `<div class="more"><button id="hpmore">Show more (${fmtN(view.length - hstate.limit)} remaining)</button></div>` : ""}
       </div>`;
+    $("#hpmore")?.addEventListener("click", () => { hstate.limit += 200; drawHolder(f); });
     const pick = j => { hstate.sel = j; drawHolder(f); };
     $("#hc1").append(barChart(P, totals, { sel: i, fmt: v => (v ? "$" + fmtShort(v) : "0"), tipFmt: fmtUSD, onPick: pick }));
     $("#hc2").append(barChart(P, counts, { sel: i, tipFmt: v => v + " ETFs", onPick: pick }));
     $("#hpsel").addEventListener("change", e => pick(+e.target.value));
-    app.querySelectorAll("[data-hf]").forEach(b => b.addEventListener("click", () => { hstate.filter = b.dataset.hf; drawHolder(f); }));
+    app.querySelectorAll("[data-hf]").forEach(b => b.addEventListener("click", () => { hstate.filter = b.dataset.hf; hstate.limit = 100; drawHolder(f); }));
     app.querySelectorAll("th[data-hk]").forEach(th => th.addEventListener("click", () => {
       const key = th.dataset.hk; hstate.sort = { k: key, dir: hstate.sort.k === key ? -hstate.sort.dir : (key === "tk" || key === "name" ? 1 : -1) }; drawHolder(f);
     }));
@@ -384,7 +418,7 @@
       ...r.sh.map(v => v ?? ""), ...r.val.map(v => v ?? "")].join(",")));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-    a.download = `${d.ticker}_13F_holders_${P[i]}.csv`; a.click();
+    a.download = `${d.ticker.replace(/\W/g, "_")}_13F_holders_${P[i]}.csv`; a.click();
   }
 
   // ---------- router
@@ -398,8 +432,9 @@
   (async () => {
     try { INDEX = await getJSON("data/index.json"); }
     catch (e) { app.innerHTML = `<div class="warn">Couldn't load data/index.json.</div>`; return; }
+    INDEX.etfs.forEach(e => { ETF[e.t] = e; });
     if (INDEX.generated) $("#gen").textContent = ` Data updated ${INDEX.generated.slice(0, 10)}.`;
-    getJSON("data/filers.json").then(x => { FILERS = x; }).catch(() => {});
+    getJSON("data/filers.json").then(x => { FILERS = x; if (!location.hash.replace(/^#\/?/, "")) renderHome(); }).catch(() => {});
     addEventListener("hashchange", route);
     route();
   })();
