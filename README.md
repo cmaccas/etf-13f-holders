@@ -44,6 +44,21 @@ and nothing marking a security as an ETF. For each SEC data set, `scripts/pipeli
 
 Issuer and asset class are inferred from fund names (`scripts/classify.py`) and are approximate.
 
+### Compare page (`#/compare`)
+
+Build a group of up to 8 ETFs, a fund plus its competitors. You can add funds by search,
+from name-based competitor suggestions, or from presets (S&P 500, spot bitcoin, gold and so
+on). The group is encoded in the URL (`#/compare?t=IVV,SPY,VOO&n=S%26P%20500`), so links are
+shareable, and named groups can be saved in the browser. For the selected quarter the page shows:
+
+- **Head to head:** holders, new and exited holders, value held, share of the group's 13F value,
+  and net 13F buying (change in shares × that quarter's price, so market moves are excluded).
+- **Share of the group's value** and **holder counts** over time.
+- **Holder overlap:** for each fund, the share of its holders that also hold each other fund.
+- **Money moving between funds:** for managers who cut one fund and added another in the same
+  quarter, each manager's moved amount is split across the funds it added.
+- **Manager × fund table** with filters (hold 2+, hold just one, switchers) and CSV export.
+
 ### Data notes
 
 - **"Exited" vs "Not filed yet":** a holder is *Exited* only if it filed a 13F for the quarter
