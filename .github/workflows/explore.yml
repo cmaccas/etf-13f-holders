@@ -8,6 +8,9 @@ on:
       dataset:
         description: "SEC data set name"
         default: "01mar2026-31may2026"
+      search:
+        description: "Debug only: OpenFIGI name-search queries separated by ';' (skips the data set run)"
+        default: ""
 
 jobs:
   explore:
@@ -22,8 +25,16 @@ jobs:
       - env:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           OPENFIGI_API_KEY: ${{ secrets.OPENFIGI_API_KEY }}
-        run: python scripts/pipeline.py explore --dataset "${{ inputs.dataset }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          SEARCH: ${{ inputs.search }}
+        run: |
+          if [ -n "$SEARCH" ]; then
+            IFS=';' read -ra Q <<< "$SEARCH"
+            python scripts/pipeline.py debug-search "${Q[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            python scripts/pipeline.py explore --dataset "${{ inputs.dataset }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
+        if: inputs.search == ''
         with:
           name: figi-cache
           path: data/raw/figi_cache.csv

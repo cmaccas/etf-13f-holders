@@ -589,6 +589,24 @@ def cmd_explore(args) -> None:
     print("\n".join(out))
 
 
+def cmd_debug_search(args) -> None:
+    """Print raw OpenFIGI search hits for each query and what our matcher would pick."""
+    import requests
+    key = os.environ.get("OPENFIGI_API_KEY", "").strip()
+    hdr = {"Content-Type": "application/json", **({"X-OPENFIGI-APIKEY": key} if key else {})}
+    for q in args.queries:
+        nq = figi._norm(q)
+        r = requests.post(figi.SEARCH_URL, json={"query": nq, "exchCode": "US"}, headers=hdr, timeout=30)
+        print(f"\n### query {q!r} -> normalised {nq!r} · HTTP {r.status_code} · headers {dict((k, v) for k, v in r.headers.items() if 'limit' in k.lower())}")
+        data = r.json().get("data", []) if r.ok else []
+        print(f"{len(data)} hits; next={r.json().get('next') if r.ok else None}")
+        for h in data[:12]:
+            print(f"  {h.get('ticker')!s:8} {h.get('exchCode')!s:4} {h.get('securityType')!s:14} {h.get('securityType2')!s:14} {h.get('name')!r} -> norm {figi._norm(h.get('name') or '')!r}")
+        time.sleep(4)
+        print("matcher picks:", figi.search_ticker(nq, hdr))
+        time.sleep(4)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -608,8 +626,11 @@ def main():
     x.add_argument("--dataset", default="01mar2026-31may2026")
     x.add_argument("--zip", help="local data-set zip instead of downloading")
     x.add_argument("--cache", default=str(RAW / "figi_cache.csv"))
+    ds = sp.add_parser("debug-search", help="show raw OpenFIGI search results for queries")
+    ds.add_argument("queries", nargs="+")
     args = ap.parse_args()
-    {"fetch": cmd_fetch, "build": cmd_build, "find-cusip": cmd_find, "explore": cmd_explore}[args.cmd](args)
+    {"fetch": cmd_fetch, "build": cmd_build, "find-cusip": cmd_find, "explore": cmd_explore,
+     "debug-search": cmd_debug_search}[args.cmd](args)
 
 
 if __name__ == "__main__":
