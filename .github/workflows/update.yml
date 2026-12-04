@@ -1,0 +1,81 @@
+name: Update 13F data
+
+on:
+  schedule:
+    # Mondays + daily in the weeks SEC usually posts a new data set (Dec, Mar, Jun, Sep)
+    - cron: "23 13 * * 1"
+    - cron: "23 13 1-25 3,6,9,12 *"
+  push:
+    branches: [main]
+    paths: ["site/**", "etfs.csv", "scripts/**", ".github/workflows/update.yml"]
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Process SEC data sets whose filing window ends on/after (YYYY-MM-DD). Earlier = more history."
+        default: "2024-06-01"
+      force:
+        description: "Reprocess data sets already downloaded"
+        type: boolean
+        default: false
+      max:
+        description: "Max new data sets this run (0 = no limit)"
+        default: "0"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-13f
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Fetch new SEC 13F data sets
+        env:
+          # Settings -> Secrets and variables -> Actions -> Variables: "Your Name you@example.com"
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+        run: |
+          python scripts/pipeline.py fetch \
+            --start "${{ inputs.start || '2024-06-01' }}" \
+            --max "${{ inputs.max || '0' }}" \
+            ${{ inputs.force && '--force' || '' }}
+
+      - name: Build site data
+        run: python scripts/pipeline.py build
+
+      - name: Commit data changes
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data site/data
+          if git diff --cached --quiet; then echo "No data changes"; else
+            git commit -m "Update 13F data ($(date -u +%Y-%m-%d))"
+            git pull --rebase && git push
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

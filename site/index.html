@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETF 13F Holders</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a href="#/" class="brand">ETF 13F Holders</a>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search an ETF by ticker or name (e.g. IVV, gold, treasury)" autocomplete="off" aria-label="Search ETFs">
+    <ul id="suggest" role="listbox" hidden></ul>
+  </div>
+</header>
+<main id="app"><p class="muted">Loading…</p></main>
+<footer>
+  Institutional holders as reported on SEC Form 13F. 13F reports are filed up to 45 days after quarter end and
+  cover managers with ≥$100M in 13(f) securities, so they are a partial, lagged view of ownership.
+  Options positions are excluded. Source: <a href="https://www.sec.gov/dera/data/form-13f" target="_blank" rel="noopener">SEC Form 13F data sets</a>.
+  <span id="gen"></span>
+</footer>
+<div id="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

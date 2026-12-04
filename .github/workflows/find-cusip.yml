@@ -1,0 +1,26 @@
+name: Find a CUSIP
+
+# Use this when adding an ETF to etfs.csv: it searches the latest SEC 13F data set
+# for securities whose name/class contains every word you type, and lists their CUSIPs.
+on:
+  workflow_dispatch:
+    inputs:
+      query:
+        description: 'Words to match, e.g. "ISHARES CORE S&P 500" or "SPDR GOLD"'
+        required: true
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - env:
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+          QUERY: ${{ inputs.query }}
+        run: |
+          echo "### CUSIP matches for: $QUERY" >> "$GITHUB_STEP_SUMMARY"
+          python scripts/pipeline.py find-cusip "$QUERY" | tee -a "$GITHUB_STEP_SUMMARY"

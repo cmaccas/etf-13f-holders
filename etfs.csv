@@ -1,0 +1,56 @@
+ticker,name,cusip
+AGG,iShares Core U.S. Aggregate Bond ETF,464287226
+ARKK,ARK Innovation ETF,00214Q104
+BIL,SPDR Bloomberg 1-3 Month T-Bill ETF,78468R663
+BNDX,Vanguard Total International Bond ETF,92203J407
+BSV,Vanguard Short-Term Bond ETF,921937827
+DIA,SPDR Dow Jones Industrial Average ETF Trust,78467X109
+DVY,iShares Select Dividend ETF,464287168
+EEM,iShares MSCI Emerging Markets ETF,464287234
+EFA,iShares MSCI EAFE ETF,464287465
+EMB,iShares J.P. Morgan USD Emerging Markets Bond ETF,464288281
+GDX,VanEck Gold Miners ETF,92189F106
+GLD,SPDR Gold Shares,78463V107
+IBB,iShares Biotechnology ETF,464287556
+IEF,iShares 7-10 Year Treasury Bond ETF,464287440
+IJR,iShares Core S&P Small-Cap ETF,464287804
+IVV,iShares Core S&P 500 ETF,464287200
+IVW,iShares S&P 500 Growth ETF,464287309
+IWD,iShares Russell 1000 Value ETF,464287598
+IWM,iShares Russell 2000 ETF,464287655
+IWO,iShares Russell 2000 Growth ETF,464287648
+IWR,iShares Russell Mid-Cap ETF,464287499
+JEPI,JPMorgan Equity Premium Income ETF,46641Q332
+KRE,SPDR S&P Regional Banking ETF,78464A698
+MTUM,iShares MSCI USA Momentum Factor ETF,46432F396
+MUB,iShares National Muni Bond ETF,464288414
+SCHB,Schwab U.S. Broad Market ETF,808524102
+SCHD,Schwab U.S. Dividend Equity ETF,808524797
+SCHF,Schwab International Equity ETF,808524805
+SCHX,Schwab U.S. Large-Cap ETF,808524201
+SGOV,iShares 0-3 Month Treasury Bond ETF,46436E718
+SHY,iShares 1-3 Year Treasury Bond ETF,464287457
+SMH,VanEck Semiconductor ETF,92189F676
+SOXX,iShares Semiconductor ETF,464287523
+TIP,iShares TIPS Bond ETF,464287176
+TLT,iShares 20+ Year Treasury Bond ETF,464287432
+USMV,iShares MSCI USA Min Vol Factor ETF,46429B697
+VB,Vanguard Small-Cap ETF,922908751
+VBR,Vanguard Small-Cap Value ETF,922908611
+VCSH,Vanguard Short-Term Corporate Bond ETF,92206C409
+VGT,Vanguard Information Technology ETF,92204A702
+VIG,Vanguard Dividend Appreciation ETF,921908844
+VT,Vanguard Total World Stock ETF,922042742
+VTI,Vanguard Total Stock Market ETF,922908769
+VTV,Vanguard Value ETF,922908744
+VXUS,Vanguard Total International Stock ETF,921909768
+VYM,Vanguard High Dividend Yield ETF,921946406
+XLB,Materials Select Sector SPDR Fund,81369Y100
+XLE,Energy Select Sector SPDR Fund,81369Y506
+XLF,Financial Select Sector SPDR Fund,81369Y605
+XLK,Technology Select Sector SPDR Fund,81369Y803
+XLP,Consumer Staples Select Sector SPDR Fund,81369Y308
+XLRE,Real Estate Select Sector SPDR Fund,81369Y860
+XLU,Utilities Select Sector SPDR Fund,81369Y886
+XLV,Health Care Select Sector SPDR Fund,81369Y209
+XLY,Consumer Discretionary Select Sector SPDR Fund,81369Y407
