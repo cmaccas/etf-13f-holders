@@ -3,7 +3,7 @@
   "use strict";
   const $ = (s, el = document) => el.querySelector(s);
   const app = $("#app"), tip = $("#tip");
-  let INDEX = null;
+  let INDEX = null, FILERS = null;
   const cache = {};
 
   // ---------- formatting
@@ -99,28 +99,40 @@
   function matches(text) {
     const t = text.trim().toLowerCase();
     if (!t || !INDEX) return [];
-    return INDEX.etfs.map(e => {
+    const etfs = INDEX.etfs.map(e => {
       const tk = e.ticker.toLowerCase(), nm = e.name.toLowerCase();
       const score = tk === t ? 0 : tk.startsWith(t) ? 1 : nm.includes(t) ? 2 : e.cusip.toLowerCase().startsWith(t) ? 3 : 9;
       return [score, e];
-    }).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].ticker.localeCompare(b[1].ticker)).slice(0, 8).map(x => x[1]);
+    }).filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1].ticker.localeCompare(b[1].ticker)).slice(0, 6)
+      .map(x => ({ hash: "#/" + x[1].ticker, label: x[1].ticker, text: x[1].name }));
+    let holders = [];
+    if (FILERS && t.length >= 2) {
+      // FILERS is sorted by tracked-ETF value, so the first matches are the biggest managers
+      for (const [cik, name, n] of FILERS) {
+        const nm = name.toLowerCase();
+        if (nm.includes(t) || cik === t) holders.push({ hash: "#/holder/" + cik, label: "Holder", text: title(name), sub: n + " ETFs" });
+        if (holders.length >= 6) break;
+      }
+    }
+    return etfs.concat(holders);
   }
   function renderSug() {
     sugItems = matches(q.value);
     if (!sugItems.length) { sug.hidden = true; return; }
-    sug.innerHTML = sugItems.map((e, i) => `<li role="option" data-t="${e.ticker}" aria-selected="${i === sugIdx}"><b>${e.ticker}</b><span>${esc(e.name)}</span></li>`).join("");
+    sug.innerHTML = sugItems.map((e, i) => `<li role="option" data-h="${esc(e.hash)}" aria-selected="${i === sugIdx}"><b class="${e.label === "Holder" ? "hl" : ""}">${esc(e.label)}</b><span>${e.text}${e.sub ? ` <span class="muted">· ${e.sub}</span>` : ""}</span></li>`).join("");
     sug.hidden = false;
   }
   q.addEventListener("input", () => { sugIdx = -1; renderSug(); });
   q.addEventListener("keydown", e => {
     if (e.key === "ArrowDown") { sugIdx = Math.min(sugIdx + 1, sugItems.length - 1); renderSug(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { sugIdx = Math.max(sugIdx - 1, 0); renderSug(); e.preventDefault(); }
-    else if (e.key === "Enter") { const e2 = sugItems[Math.max(sugIdx, 0)]; if (e2) go(e2.ticker); }
+    else if (e.key === "Enter") { const e2 = sugItems[Math.max(sugIdx, 0)]; if (e2) goHash(e2.hash); }
     else if (e.key === "Escape") { sug.hidden = true; }
   });
-  sug.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) go(li.dataset.t); });
+  sug.addEventListener("mousedown", e => { const li = e.target.closest("li"); if (li) goHash(li.dataset.h); });
   q.addEventListener("blur", () => setTimeout(() => (sug.hidden = true), 150));
-  function go(t) { q.value = ""; sug.hidden = true; location.hash = "#/" + t; }
+  function goHash(h) { q.value = ""; sug.hidden = true; location.hash = h; }
+  const go = t => goHash("#/" + t);
 
   // ---------- home
   let homeSort = { k: "value", dir: -1 };
@@ -251,12 +263,102 @@
       if (e.target.closest("a")) return;
       const c = tr.dataset.cik; state.open.has(c) ? state.open.delete(c) : state.open.add(c); drawETF(d);
     }));
+    app.querySelectorAll(".also").forEach(fillAlso);
+  }
+
+  // ---------- "also holds" panel inside an expanded holder row
+  const filerCache = {};
+  const loadFiler = cik => filerCache[cik] || (filerCache[cik] = getJSON(`data/filer/${cik}.json`));
+  async function fillAlso(el) {
+    const cik = el.dataset.cik, i = +el.dataset.i, self = el.dataset.self;
+    let f;
+    try { f = await loadFiler(cik); } catch (e) { el.innerHTML = `<p class="muted">Couldn't load this manager's other holdings.</p>`; return; }
+    const P = f.periods, held = f.positions.filter(p => (p[1][i] || 0) > 0);
+    const total = held.reduce((a, p) => a + p[2][i], 0), others = held.filter(p => p[0] !== self);
+    const top = others.slice().sort((a, b) => b[2][i] - a[2][i]).slice(0, 12);
+    el.innerHTML = `<h2>Other tracked ETFs this manager holds · ${P[i]}</h2>
+      <p class="muted">${others.length} of the other ${INDEX.etfs.length - 1} ETFs we track · ${fmtUSD(total)} across all ${held.length}</p>
+      ${top.length ? `<table><thead><tr><th class="l">ETF</th><th>Shares</th><th>Value</th>${i > 0 ? "<th>Δ shares</th>" : ""}</tr></thead><tbody>
+      ${top.map(([tk, sh, val]) => { const dl = i > 0 && sh[i - 1] != null ? sh[i] - sh[i - 1] : null;
+        return `<tr><td class="l"><a href="#/${tk}"><b>${tk}</b></a> <span class="muted">${esc(etfName(tk))}</span></td><td>${fmtN(sh[i])}</td><td>${fmtUSD(val[i])}</td>${i > 0 ? `<td class="${cls(dl)}">${dl == null ? "–" : sh[i - 1] === 0 ? "new" : (dl > 0 ? "+" : "") + fmtN(dl)}</td>` : ""}</tr>`; }).join("")}
+      </tbody></table>` : ""}
+      <p><a href="#/holder/${cik}">See all of this manager's ETF holdings and history →</a> · <a href="${edgar(cik)}" target="_blank" rel="noopener">13F filings on EDGAR ↗</a></p>`;
+  }
+  const etfName = tk => (INDEX.etfs.find(e => e.ticker === tk) || {}).name || "";
+
+  // ---------- holder page
+  const hstate = { cik: null, sel: 0, filter: "all", sort: { k: "value", dir: -1 } };
+  async function renderHolder(cik) {
+    app.innerHTML = `<p class="muted">Loading…</p>`;
+    let f;
+    try { f = await loadFiler(cik); } catch (e) { app.innerHTML = `<div class="warn">No tracked-ETF holdings found for CIK ${esc(cik)}. <a href="#/">Back</a></div>`; return; }
+    if (hstate.cik !== cik) Object.assign(hstate, { cik, sel: f.periods.length - 1, filter: "all" });
+    document.title = `${title(f.name).replace(/<[^>]+>/g, "")} · ETF holdings`;
+    drawHolder(f);
+  }
+  function drawHolder(f) {
+    const P = f.periods, i = hstate.sel, filed = f.filed[i];
+    const rows = f.positions.map(([tk, sh, val]) => ({ tk, name: etfName(tk), sh, val, st: classify(sh, i),
+      shares: sh[i] || 0, value: val[i] || 0, chg: i > 0 && sh[i - 1] != null && sh[i] != null ? sh[i] - sh[i - 1] : null })).filter(r => r.st);
+    const totals = P.map((_, j) => f.positions.reduce((a, p) => a + ((p[1][j] || 0) > 0 ? p[2][j] : 0), 0));
+    const counts = P.map((_, j) => f.positions.filter(p => (p[1][j] || 0) > 0).length);
+    const tot = totals[i];
+    rows.forEach(r => { r.pct = tot ? r.value / tot * 100 : 0; r.chgPct = r.chg != null && r.sh[i - 1] > 0 ? r.chg / r.sh[i - 1] * 100 : null; });
+    const c = { all: 0, new: 0, add: 0, red: 0, exit: 0 };
+    rows.forEach(r => { if (r.shares > 0) c.all++; if (c[r.st] != null) c[r.st]++; });
+    const F = hstate.filter;
+    const view = rows.filter(r => F === "all" ? r.shares > 0 : r.st === F);
+    const { k, dir } = hstate.sort;
+    view.sort((a, b) => { const x = a[k], y = b[k]; return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1e18) - (y ?? -1e18)) * dir; });
+    const arrow = key => key === k ? (dir > 0 ? " ↑" : " ↓") : "";
+    const dCount = i > 0 ? counts[i] - counts[i - 1] : null, dTot = i > 0 ? pct(totals[i], totals[i - 1]) : null;
+    app.innerHTML = `
+      <p class="muted"><a href="#/">All ETFs</a></p>
+      <h1>${title(f.name)}</h1>
+      <p class="sub">13F filer · CIK ${f.cik} · <a href="${edgar(f.cik)}" target="_blank" rel="noopener">filings on EDGAR ↗</a> ·
+        <label>Quarter <select id="hpsel">${P.map((p, j) => `<option value="${j}" ${j === i ? "selected" : ""}>${p}${j === P.length - 1 ? " (latest)" : ""}</option>`).join("")}</select></label></p>
+      ${filed ? "" : `<div class="warn">No 13F from this manager for ${P[i]} yet.</div>`}
+      <div class="tiles">
+        <div class="tile"><div class="k">Tracked ETFs held</div><div class="v">${counts[i]} <span class="muted" style="font-size:14px">of ${INDEX.etfs.length}</span></div><div class="d ${cls(dCount)}">${dCount == null ? "&nbsp;" : (dCount > 0 ? "+" : "") + dCount + " vs " + P[i - 1]}</div></div>
+        <div class="tile"><div class="k">Value in tracked ETFs</div><div class="v">${fmtUSD(tot)}</div><div class="d ${cls(dTot)}">${dTot == null ? "&nbsp;" : fmtPct(dTot) + " vs " + P[i - 1]}</div></div>
+        <div class="tile"><div class="k">New / exited ETFs</div><div class="v"><span class="up">+${c.new}</span> / <span class="down">−${c.exit}</span></div><div class="d">${c.add} added · ${c.red} reduced</div></div>
+      </div>
+      <div class="charts">
+        <div class="card chart"><h2>Value in tracked ETFs</h2><div id="hc1"></div></div>
+        <div class="card chart"><h2>Number of tracked ETFs held</h2><div id="hc2"></div></div>
+      </div>
+      <div class="card">
+        <div class="toolbar"><div class="seg" role="group" aria-label="Filter ETFs">
+          ${[["all", "All held"], ["new", "New"], ["add", "Added"], ["red", "Reduced"], ["exit", "Exited"]].filter(([key]) => key === "all" || i > 0)
+            .map(([key, lab]) => `<button data-hf="${key}" aria-pressed="${F === key}">${lab}<span class="n">${c[key]}</span></button>`).join("")}
+        </div></div>
+        <table><thead><tr>
+          <th class="l" data-hk="tk">ETF${arrow("tk")}</th><th class="l" data-hk="name">Name${arrow("name")}</th>
+          <th data-hk="shares">Shares${arrow("shares")}</th><th data-hk="value">Value${arrow("value")}</th><th data-hk="pct">% of tracked${arrow("pct")}</th>
+          ${i > 0 ? `<th data-hk="chg">Δ shares vs ${P[i - 1]}${arrow("chg")}</th><th data-hk="chgPct">Δ %${arrow("chgPct")}</th>` : ""}
+          <th>History</th><th class="l">Status</th></tr></thead><tbody>
+          ${view.map(r => `<tr class="row" data-t="${r.tk}"><td class="l"><a href="#/${r.tk}"><b>${r.tk}</b></a></td><td class="l">${esc(r.name)}</td>
+            <td>${fmtN(r.shares)}</td><td>${fmtUSD(r.value)}</td><td>${r.shares ? r.pct.toFixed(1) + "%" : "–"}</td>
+            ${i > 0 ? `<td class="${cls(r.chg)}">${r.chg == null ? "–" : (r.chg > 0 ? "+" : "") + fmtN(r.chg)}</td><td class="${cls(r.chgPct)}">${r.st === "new" ? "new" : fmtPct(r.chgPct)}</td>` : ""}
+            <td>${spark(r.sh.slice(0, i + 1))}</td><td class="l">${LABEL[r.st] ? `<span class="badge ${r.st}">${LABEL[r.st]}</span>` : ""}</td></tr>`).join("")
+            || `<tr><td class="l" colspan="9">Nothing here.</td></tr>`}
+        </tbody></table>
+      </div>`;
+    const pick = j => { hstate.sel = j; drawHolder(f); };
+    $("#hc1").append(barChart(P, totals, { sel: i, fmt: v => (v ? "$" + fmtShort(v) : "0"), tipFmt: fmtUSD, onPick: pick }));
+    $("#hc2").append(barChart(P, counts, { sel: i, tipFmt: v => v + " ETFs", onPick: pick }));
+    $("#hpsel").addEventListener("change", e => pick(+e.target.value));
+    app.querySelectorAll("[data-hf]").forEach(b => b.addEventListener("click", () => { hstate.filter = b.dataset.hf; drawHolder(f); }));
+    app.querySelectorAll("th[data-hk]").forEach(th => th.addEventListener("click", () => {
+      const key = th.dataset.hk; hstate.sort = { k: key, dir: hstate.sort.k === key ? -hstate.sort.dir : (key === "tk" || key === "name" ? 1 : -1) }; drawHolder(f);
+    }));
+    app.querySelectorAll("tr.row").forEach(tr => tr.addEventListener("click", e => { if (!e.target.closest("a")) go(tr.dataset.t); }));
   }
 
   function holderRow(r, d, i) {
     const P = d.periods, open = state.open.has(r.cik);
     let s = `<tr class="row" data-cik="${r.cik}">
-      <td class="l">${open ? "▾" : "▸"} ${title(r.name)}</td>
+      <td class="l">${open ? "▾" : "▸"} <a href="#/holder/${r.cik}">${title(r.name)}</a></td>
       <td>${fmtN(r.shares)}</td><td>${fmtUSD(r.value)}</td><td>${r.shares ? r.pctOf.toFixed(2) + "%" : "–"}</td>
       ${i > 0 ? `<td class="${cls(r.chg)}">${r.chg == null ? "–" : (r.chg > 0 ? "+" : "") + fmtN(r.chg)}</td><td class="${cls(r.chgPct)}">${r.st === "new" ? "new" : fmtPct(r.chgPct)}</td>` : ""}
       <td>${spark(r.sh.slice(0, i + 1))}</td>
@@ -269,7 +371,7 @@
           return `<tr><td class="l">${p}</td><td>${v == null ? '<span class="muted">no 13F filed</span>' : fmtN(v)}</td><td>${v == null ? "" : fmtUSD(r.val[j])}</td><td class="${cls(dl)}">${dl == null || j === 0 ? "" : (dl > 0 ? "+" : "") + fmtN(dl)}</td></tr>`;
         }).reverse().join("")}
         </tbody></table>
-        <div><p class="muted">CIK ${r.cik}</p><p><a href="${edgar(r.cik)}" target="_blank" rel="noopener">View this manager's 13F filings on EDGAR ↗</a></p></div>
+        <div class="also" data-cik="${r.cik}" data-i="${i}" data-self="${d.ticker}"><p class="muted">Loading other ETFs…</p></div>
       </div></td></tr>`;
     }
     return s;
@@ -288,14 +390,16 @@
   // ---------- router
   async function route() {
     hideTip();
-    const t = decodeURIComponent(location.hash.replace(/^#\/?/, "")).toUpperCase();
-    if (t) await renderETF(t); else renderHome();
+    const h = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+    const m = h.match(/^holder\/(\d+)/i);
+    if (m) await renderHolder(m[1]); else if (h) await renderETF(h.toUpperCase()); else renderHome();
     window.scrollTo(0, 0);
   }
   (async () => {
     try { INDEX = await getJSON("data/index.json"); }
     catch (e) { app.innerHTML = `<div class="warn">Couldn't load data/index.json.</div>`; return; }
     if (INDEX.generated) $("#gen").textContent = ` Data updated ${INDEX.generated.slice(0, 10)}.`;
+    getJSON("data/filers.json").then(x => { FILERS = x; }).catch(() => {});
     addEventListener("hashchange", route);
     route();
   })();

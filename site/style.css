@@ -60,7 +60,7 @@ th.l, td.l { text-align: left; }
 td.l { white-space: normal; }
 tbody tr.row { cursor: pointer; }
 tbody tr.row:hover { background: var(--chip); }
-.badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--chip); color: var(--text); }
+.badge { display: inline-block; white-space: nowrap; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--chip); color: var(--text); }
 .badge.new::before { content: "＋ "; } .badge.add::before { content: "▲ "; } .badge.red::before { content: "▼ "; }
 .badge.exit::before { content: "✕ "; } .badge.nf::before { content: "… "; }
 .badge.new, .badge.add { color: var(--good); } .badge.red, .badge.exit { color: var(--bad); } .badge.nf { color: var(--text2); }
@@ -77,3 +77,7 @@ tr.detail td { background: var(--bg); padding: 10px 14px; text-align: left; }
 #tip b { display: block; margin-bottom: 2px; }
 footer { max-width: 1180px; margin: 0 auto; padding: 0 28px 32px; color: var(--text2); font-size: 12px; }
 .warn { border-left: 3px solid #f2a600; padding: 8px 12px; background: var(--surface); margin-bottom: 16px; border-radius: 0 8px 8px 0; }
+#suggest li b.hl { font-weight: 500; font-size: 11px; color: var(--text2); padding-top: 2px; }
+.also { flex: 1; min-width: 320px; }
+.also table { width: 100%; }
+.also h2 { margin-bottom: 2px; }

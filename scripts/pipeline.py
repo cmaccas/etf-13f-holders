@@ -368,6 +368,37 @@ def cmd_build(args) -> None:
         if not top:
             log(f"  WARNING {e['ticker']} {cusip}: no 13F rows matched — check the CUSIP")
 
+    # ---- per-manager files: which tracked ETFs each 13F filer holds, by quarter
+    ticker_of = {c: e["ticker"] for c, e in by_cusip.items()}
+    pos: dict[str, dict[str, list]] = defaultdict(dict)
+    for cu, cik, p, sh, val in zip(agg["CUSIP"], agg["CIK"], agg["period"], agg["shares"], agg["value"]):
+        rec = pos[cik].setdefault(ticker_of[cu], [[None] * nP, [None] * nP])
+        rec[0][pidx[p]] = int(round(sh))
+        rec[1][pidx[p]] = int(round(val))
+    filer_dir = SITE_DATA / "filer"
+    if filer_dir.exists():
+        for f in filer_dir.glob("*.json"):
+            f.unlink()
+    filer_dir.mkdir(exist_ok=True)
+    filer_index = []
+    for cik, etf_map in pos.items():
+        filed = [cik in filers_by_period[p] for p in periods]
+        positions = []
+        for tk, (sh, val) in etf_map.items():
+            for j in range(nP):
+                if sh[j] is None and filed[j]:
+                    sh[j], val[j] = 0, 0
+            positions.append([tk, sh, val])
+        positions.sort(key=lambda r: -(r[2][-1] or 0))
+        (filer_dir / f"{cik}.json").write_text(json.dumps(
+            {"cik": cik, "name": names.get(cik, ""), "periods": [quarter_label(p) for p in periods],
+             "filed": filed, "positions": positions}, separators=(",", ":")))
+        held = [r for r in positions if (r[1][-1] or 0) > 0]
+        filer_index.append([cik, names.get(cik, ""), len(held), sum(r[2][-1] for r in held)])
+    filer_index.sort(key=lambda r: -r[3])
+    (SITE_DATA / "filers.json").write_text(json.dumps(filer_index, separators=(",", ":")))
+    log(f"Wrote {len(filer_index)} manager files to {filer_dir}")
+
     index = {"generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "periods": [quarter_label(p) for p in periods], "period_ends": periods,
              "filers": [len(filers_by_period[p]) for p in periods],
