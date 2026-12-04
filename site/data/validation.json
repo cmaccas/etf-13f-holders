@@ -1,0 +1,1047 @@
+[
+ {
+  "ticker": "AGG",
+  "cusip": "464287226",
+  "rows": 19132,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | CORE US AGGBD ET",
+    "rows": 13868
+   },
+   {
+    "name": "ISHARES CORE U.S. AGGREGATE BOND ETF | ETF",
+    "rows": 929
+   },
+   {
+    "name": "ISHARES CORE US | UIT EXCHANGE TRADED",
+    "rows": 672
+   }
+  ]
+ },
+ {
+  "ticker": "ARKK",
+  "cusip": "00214Q104",
+  "rows": 7121,
+  "reported_as": [
+   {
+    "name": "ARK ETF TR | INNOVATION ETF",
+    "rows": 5549
+   },
+   {
+    "name": "ARK INNOVATION ETF | ETF",
+    "rows": 471
+   },
+   {
+    "name": "ARK INNOVATION ETF | COM",
+    "rows": 90
+   }
+  ]
+ },
+ {
+  "ticker": "BIL",
+  "cusip": "78468R663",
+  "rows": 11463,
+  "reported_as": [
+   {
+    "name": "SPDR SER TR | BLOOMBERG 1-3 MO",
+    "rows": 4197
+   },
+   {
+    "name": "SPDR SERIES TRUST | STATE STREET SPD",
+    "rows": 2248
+   },
+   {
+    "name": "SPDR SERIES TRUST | BLOOMBERG 1-3 MO",
+    "rows": 2124
+   }
+  ]
+ },
+ {
+  "ticker": "BNDX",
+  "cusip": "92203J407",
+  "rows": 9837,
+  "reported_as": [
+   {
+    "name": "VANGUARD CHARLOTTE FDS | TOTAL INT BD ETF",
+    "rows": 6926
+   },
+   {
+    "name": "VANGUARD TOTAL INTERNATIONAL BOND ETF | ETF",
+    "rows": 622
+   },
+   {
+    "name": "VANGUARD TOTAL | UIT EXCHANGE TRADED",
+    "rows": 395
+   }
+  ]
+ },
+ {
+  "ticker": "BSV",
+  "cusip": "921937827",
+  "rows": 11766,
+  "reported_as": [
+   {
+    "name": "VANGUARD BD INDEX FDS | SHORT TRM BOND",
+    "rows": 8404
+   },
+   {
+    "name": "VANGUARD SHORT-TERM BOND ETF | ETF",
+    "rows": 655
+   },
+   {
+    "name": "VANGUARD SHORT-TERM BOND | UIT EXCHANGE TRADED",
+    "rows": 360
+   }
+  ]
+ },
+ {
+  "ticker": "DIA",
+  "cusip": "78467X109",
+  "rows": 12351,
+  "reported_as": [
+   {
+    "name": "SPDR DOW JONES INDL AVERAGE | UT SER 1",
+    "rows": 7856
+   },
+   {
+    "name": "STATE STR SPDR DOW JONES IND | UT SER 1",
+    "rows": 1155
+   },
+   {
+    "name": "SPDR DOW JONES INDUSTRIAL AVERAGE ETF TRUST | ETF",
+    "rows": 516
+   }
+  ]
+ },
+ {
+  "ticker": "DVY",
+  "cusip": "464287168",
+  "rows": 12785,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | SELECT DIVID ETF",
+    "rows": 9098
+   },
+   {
+    "name": "ISHARES SELECT DIVIDEND ETF | ETF",
+    "rows": 743
+   },
+   {
+    "name": "ISHARES SELECT DIVIDEND ETF | SELECT DIVID ETF",
+    "rows": 244
+   }
+  ]
+ },
+ {
+  "ticker": "EEM",
+  "cusip": "464287234",
+  "rows": 14731,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | MSCI EMG MKT ETF",
+    "rows": 10427
+   },
+   {
+    "name": "ISHARES MSCI EMERGING MARKETS ETF | ETF",
+    "rows": 853
+   },
+   {
+    "name": "ISHARES MSCI EMERGING MARKETS ETF | OPTION",
+    "rows": 231
+   }
+  ]
+ },
+ {
+  "ticker": "EFA",
+  "cusip": "464287465",
+  "rows": 20213,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | MSCI EAFE ETF",
+    "rows": 14237
+   },
+   {
+    "name": "ISHARES MSCI EAFE ETF | ETF",
+    "rows": 1441
+   },
+   {
+    "name": "ISHARES MSCI EAFE ETF | COM",
+    "rows": 400
+   }
+  ]
+ },
+ {
+  "ticker": "EMB",
+  "cusip": "464288281",
+  "rows": 9640,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | JPMORGAN USD EMG",
+    "rows": 6799
+   },
+   {
+    "name": "ISHARES JPMORGAN USD MTS | UIT EXCHANGE TRADED",
+    "rows": 471
+   },
+   {
+    "name": "ISHARES JP MORGAN USD EMERGING MARKETS BOND ETF | ETF",
+    "rows": 438
+   }
+  ]
+ },
+ {
+  "ticker": "GDX",
+  "cusip": "92189F106",
+  "rows": 10593,
+  "reported_as": [
+   {
+    "name": "VANECK ETF TRUST | GOLD MINERS ETF",
+    "rows": 7408
+   },
+   {
+    "name": "VANECK GOLD MINERS ETF | ETF",
+    "rows": 570
+   },
+   {
+    "name": "VANECK GOLD MINERS ETF | UIT EXCHANGE TRADED",
+    "rows": 232
+   }
+  ]
+ },
+ {
+  "ticker": "GLD",
+  "cusip": "78463V107",
+  "rows": 26519,
+  "reported_as": [
+   {
+    "name": "SPDR GOLD TR | GOLD SHS",
+    "rows": 19394
+   },
+   {
+    "name": "SPDR GOLD SHARES | ETF",
+    "rows": 1265
+   },
+   {
+    "name": "SPDR GOLD SHARES ETF | UIE",
+    "rows": 524
+   }
+  ]
+ },
+ {
+  "ticker": "IBB",
+  "cusip": "464287556",
+  "rows": 8476,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | ISHARES BIOTECH",
+    "rows": 5848
+   },
+   {
+    "name": "ISHARES BIOTECHNOLOGY ETF | ETF",
+    "rows": 597
+   },
+   {
+    "name": "ISHARES BIOTECHNOLOGY ETF | COM",
+    "rows": 94
+   }
+  ]
+ },
+ {
+  "ticker": "IEF",
+  "cusip": "464287440",
+  "rows": 11214,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | 7-10 YR TRSY BD",
+    "rows": 7399
+   },
+   {
+    "name": "ISHARES 7-10 YEAR TRSURY | UIT EXCHANGE TRADED",
+    "rows": 1175
+   },
+   {
+    "name": "ISHARES 7-10 YEAR TREASURY BOND ETF | ETF",
+    "rows": 591
+   }
+  ]
+ },
+ {
+  "ticker": "IJR",
+  "cusip": "464287804",
+  "rows": 26609,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | CORE S&P SCP ETF",
+    "rows": 18316
+   },
+   {
+    "name": "ISHARES CORE S&P SMALL CAP ETF | ETF",
+    "rows": 1123
+   },
+   {
+    "name": "ISHARES CORE S&P SMALL | UIT EXCHANGE TRADED",
+    "rows": 1109
+   }
+  ]
+ },
+ {
+  "ticker": "IVV",
+  "cusip": "464287200",
+  "rows": 37686,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | CORE S&P500 ETF",
+    "rows": 27746
+   },
+   {
+    "name": "ISHARES CORE S&P 500 ETF | ETF",
+    "rows": 1925
+   },
+   {
+    "name": "ISHARES CORE S&P 500 | UIT EXCHANGE TRADED",
+    "rows": 1232
+   }
+  ]
+ },
+ {
+  "ticker": "IVW",
+  "cusip": "464287309",
+  "rows": 18357,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | S&P 500 GRWT ETF",
+    "rows": 13611
+   },
+   {
+    "name": "ISHARES S&P 500 GROWTH ETF | ETF",
+    "rows": 1243
+   },
+   {
+    "name": "ISHARES S&P 500 GROWTH | UIT EXCHANGE TRADED",
+    "rows": 380
+   }
+  ]
+ },
+ {
+  "ticker": "IWD",
+  "cusip": "464287598",
+  "rows": 16771,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | RUS 1000 VAL ETF",
+    "rows": 12032
+   },
+   {
+    "name": "ISHARES RUSSELL 1000 VALUE ETF | ETF",
+    "rows": 1279
+   },
+   {
+    "name": "ISHARES RUSSELL 1000 | UIT EXCHANGE TRADED",
+    "rows": 364
+   }
+  ]
+ },
+ {
+  "ticker": "IWM",
+  "cusip": "464287655",
+  "rows": 25979,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | RUSSELL 2000 ETF",
+    "rows": 18774
+   },
+   {
+    "name": "ISHARES RUSSELL 2000 ETF | ETF",
+    "rows": 1602
+   },
+   {
+    "name": "ISHARES RUSSELL 2000 ETF | COM",
+    "rows": 392
+   }
+  ]
+ },
+ {
+  "ticker": "IWO",
+  "cusip": "464287648",
+  "rows": 9971,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | RUS 2000 GRW ETF",
+    "rows": 7008
+   },
+   {
+    "name": "ISHARES RUSSELL 2000 GROWTH ETF | ETF",
+    "rows": 589
+   },
+   {
+    "name": "ISHARES RUSSELL 2000 | UIT EXCHANGE TRADED",
+    "rows": 249
+   }
+  ]
+ },
+ {
+  "ticker": "IWR",
+  "cusip": "464287499",
+  "rows": 13664,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | RUS MID CAP ETF",
+    "rows": 9751
+   },
+   {
+    "name": "ISHARES RUSSELL MIDCAP ETF | ETF",
+    "rows": 682
+   },
+   {
+    "name": "ISHARES RUSSELL MID-CAP ETF | ETF",
+    "rows": 151
+   }
+  ]
+ },
+ {
+  "ticker": "JEPI",
+  "cusip": "46641Q332",
+  "rows": 12415,
+  "reported_as": [
+   {
+    "name": "J P MORGAN EXCHANGE TRADED F | EQUITY PREMIUM",
+    "rows": 9156
+   },
+   {
+    "name": "JPMORGAN EQUITY PREMIUM INCOME ETF | ETF",
+    "rows": 883
+   },
+   {
+    "name": "JPMORGAN EQUITY PREMIUM | UIT EXCHANGE TRADED",
+    "rows": 421
+   }
+  ]
+ },
+ {
+  "ticker": "KRE",
+  "cusip": "78464A698",
+  "rows": 5956,
+  "reported_as": [
+   {
+    "name": "SPDR SER TR | S&P REGL BKG",
+    "rows": 2006
+   },
+   {
+    "name": "SPDR SERIES TRUST | S&P REGL BKG",
+    "rows": 1041
+   },
+   {
+    "name": "SPDR SERIES TRUST | STATE STREET SPD",
+    "rows": 971
+   }
+  ]
+ },
+ {
+  "ticker": "MTUM",
+  "cusip": "46432F396",
+  "rows": 9296,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | MSCI USA MMENTM",
+    "rows": 6607
+   },
+   {
+    "name": "ISHARES MSCI USA MOMNTUM | UIT EXCHANGE TRADED",
+    "rows": 693
+   },
+   {
+    "name": "ISHARES MSCI USA MOMENTUM FACTOR ETF | ETF",
+    "rows": 492
+   }
+  ]
+ },
+ {
+  "ticker": "MUB",
+  "cusip": "464288414",
+  "rows": 14973,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | NATIONAL MUN ETF",
+    "rows": 10961
+   },
+   {
+    "name": "ISHARES NATIONAL MUNI BOND ETF | ETF",
+    "rows": 830
+   },
+   {
+    "name": "ISHARES NATIONAL MUNI | UIT EXCHANGE TRADED",
+    "rows": 692
+   }
+  ]
+ },
+ {
+  "ticker": "SCHB",
+  "cusip": "808524102",
+  "rows": 10919,
+  "reported_as": [
+   {
+    "name": "SCHWAB STRATEGIC TR | US BRD MKT ETF",
+    "rows": 8557
+   },
+   {
+    "name": "SCHWAB U.S. BROAD MARKET ETF | ETF",
+    "rows": 632
+   },
+   {
+    "name": "SCHWAB US BROAD MARKET ETF | ETF",
+    "rows": 154
+   }
+  ]
+ },
+ {
+  "ticker": "SCHD",
+  "cusip": "808524797",
+  "rows": 20779,
+  "reported_as": [
+   {
+    "name": "SCHWAB STRATEGIC TR | US DIVIDEND EQ",
+    "rows": 14531
+   },
+   {
+    "name": "SCHWAB US DIVIDEND | UIE",
+    "rows": 1554
+   },
+   {
+    "name": "SCHWAB US DIVIDEND EQUITY ETF | ETF",
+    "rows": 1110
+   }
+  ]
+ },
+ {
+  "ticker": "SCHF",
+  "cusip": "808524805",
+  "rows": 12251,
+  "reported_as": [
+   {
+    "name": "SCHWAB STRATEGIC TR | INTL EQTY ETF",
+    "rows": 9354
+   },
+   {
+    "name": "SCHWAB INTERNATIONAL EQUITY ETF | ETF",
+    "rows": 928
+   },
+   {
+    "name": "SCHWAB INTERNATIONAL | UIE",
+    "rows": 190
+   }
+  ]
+ },
+ {
+  "ticker": "SCHX",
+  "cusip": "808524201",
+  "rows": 14117,
+  "reported_as": [
+   {
+    "name": "SCHWAB STRATEGIC TR | US LRG CAP ETF",
+    "rows": 10407
+   },
+   {
+    "name": "SCHWAB US LARGE CAP ETF | UIE",
+    "rows": 1102
+   },
+   {
+    "name": "SCHWAB U.S. LARGE-CAP ETF | ETF",
+    "rows": 765
+   }
+  ]
+ },
+ {
+  "ticker": "SGOV",
+  "cusip": "46436E718",
+  "rows": 9780,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | 0-3 MNTH TREASRY",
+    "rows": 6681
+   },
+   {
+    "name": "ISHARES 0-3 MONTH TREASURY BOND ETF | ETF",
+    "rows": 539
+   },
+   {
+    "name": "ISHARES 0-3 MONTH | UIT EXCHANGE TRADED",
+    "rows": 507
+   }
+  ]
+ },
+ {
+  "ticker": "SHY",
+  "cusip": "464287457",
+  "rows": 11949,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | 1 3 YR TREAS BD",
+    "rows": 8289
+   },
+   {
+    "name": "ISHARES 1-3 YEAR TREASRY | UIT EXCHANGE TRADED",
+    "rows": 910
+   },
+   {
+    "name": "ISHARES 1-3 YEAR TREASURY BOND ETF | ETF",
+    "rows": 619
+   }
+  ]
+ },
+ {
+  "ticker": "SMH",
+  "cusip": "92189F676",
+  "rows": 10936,
+  "reported_as": [
+   {
+    "name": "VANECK ETF TRUST | SEMICONDUCTR ETF",
+    "rows": 7919
+   },
+   {
+    "name": "VANECK SEMICONDUCTOR ETF | ETF",
+    "rows": 667
+   },
+   {
+    "name": "VANECK SEMICONDUCTOR ETF | OPTION",
+    "rows": 386
+   }
+  ]
+ },
+ {
+  "ticker": "SOXX",
+  "cusip": "464287523",
+  "rows": 7735,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | ISHARES SEMICDTR",
+    "rows": 5716
+   },
+   {
+    "name": "ISHARES SEMICONDUCTOR ETF | ETF",
+    "rows": 523
+   },
+   {
+    "name": "ISHARES TR ISHARES SEMICDTR | ISHARES SEMICDTR",
+    "rows": 106
+   }
+  ]
+ },
+ {
+  "ticker": "TIP",
+  "cusip": "464287176",
+  "rows": 10103,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | TIPS BD ETF",
+    "rows": 7175
+   },
+   {
+    "name": "ISHARES TIPS BOND ETF | ETF",
+    "rows": 771
+   },
+   {
+    "name": "ISHARES TIPS BOND ETF | UIT EXCHANGE TRADED",
+    "rows": 427
+   }
+  ]
+ },
+ {
+  "ticker": "TLT",
+  "cusip": "464287432",
+  "rows": 13352,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | 20 YR TR BD ETF",
+    "rows": 9593
+   },
+   {
+    "name": "ISHARES 20 YEAR TREASURY BOND ETF | ETF",
+    "rows": 627
+   },
+   {
+    "name": "ISHARES 20 PLS YEAR | UIT EXCHANGE TRADED",
+    "rows": 604
+   }
+  ]
+ },
+ {
+  "ticker": "USMV",
+  "cusip": "46429B697",
+  "rows": 12257,
+  "reported_as": [
+   {
+    "name": "ISHARES TR | MSCI USA MIN VOL",
+    "rows": 9173
+   },
+   {
+    "name": "ISHARES MSCI USA MIN VOL FACTOR ETF | ETF",
+    "rows": 672
+   },
+   {
+    "name": "ISHARES MSCI USA MIN VOL | UIT EXCHANGE TRADED",
+    "rows": 163
+   }
+  ]
+ },
+ {
+  "ticker": "VB",
+  "cusip": "922908751",
+  "rows": 21160,
+  "reported_as": [
+   {
+    "name": "VANGUARD INDEX FDS | SMALL CP ETF",
+    "rows": 15393
+   },
+   {
+    "name": "VANGUARD SMALL-CAP ETF | ETF",
+    "rows": 1054
+   },
+   {
+    "name": "VANGUARD SMALL CAP ETF | UIE",
+    "rows": 525
+   }
+  ]
+ },
+ {
+  "ticker": "VBR",
+  "cusip": "922908611",
+  "rows": 14840,
+  "reported_as": [
+   {
+    "name": "VANGUARD INDEX FDS | SM CP VAL ETF",
+    "rows": 10990
+   },
+   {
+    "name": "VANGUARD SMALL CAP VALUE ETF | ETF",
+    "rows": 858
+   },
+   {
+    "name": "VANGUARD SMALL CAP VALUE | UIE",
+    "rows": 193
+   }
+  ]
+ },
+ {
+  "ticker": "VCSH",
+  "cusip": "92206C409",
+  "rows": 14505,
+  "reported_as": [
+   {
+    "name": "VANGUARD SCOTTSDALE FDS | SHRT TRM CORP BD",
+    "rows": 9259
+   },
+   {
+    "name": "VANGUARD SHORT TERM COR | UIE",
+    "rows": 1230
+   },
+   {
+    "name": "VANGUARD SHORT-TERM CORPORATE BOND ETF | ETF",
+    "rows": 736
+   }
+  ]
+ },
+ {
+  "ticker": "VGT",
+  "cusip": "92204A702",
+  "rows": 17667,
+  "reported_as": [
+   {
+    "name": "VANGUARD WORLD FD | INF TECH ETF",
+    "rows": 12143
+   },
+   {
+    "name": "VANGUARD INFORMATION TECHNOLOGY ETF | ETF",
+    "rows": 940
+   },
+   {
+    "name": "VANGUARD INFORMATION | UIE",
+    "rows": 455
+   }
+  ]
+ },
+ {
+  "ticker": "VIG",
+  "cusip": "921908844",
+  "rows": 23408,
+  "reported_as": [
+   {
+    "name": "VANGUARD SPECIALIZED FUNDS | DIV APP ETF",
+    "rows": 16442
+   },
+   {
+    "name": "VANGUARD DIVIDEND APPRECIATION ETF | ETF",
+    "rows": 1216
+   },
+   {
+    "name": "VANGUARD DIVIDEND | UIE",
+    "rows": 724
+   }
+  ]
+ },
+ {
+  "ticker": "VT",
+  "cusip": "922042742",
+  "rows": 9934,
+  "reported_as": [
+   {
+    "name": "VANGUARD INTL EQUITY INDEX F | TT WRLD ST ETF",
+    "rows": 7311
+   },
+   {
+    "name": "VANGUARD TOTAL WORLD STOCK ETF | ETF",
+    "rows": 618
+   },
+   {
+    "name": "VANGUARD TOTAL WORLD | UIE",
+    "rows": 264
+   }
+  ]
+ },
+ {
+  "ticker": "VTI",
+  "cusip": "922908769",
+  "rows": 29646,
+  "reported_as": [
+   {
+    "name": "VANGUARD INDEX FDS | TOTAL STK MKT",
+    "rows": 22527
+   },
+   {
+    "name": "VANGUARD TOTAL STOCK MARKET ETF | ETF",
+    "rows": 1571
+   },
+   {
+    "name": "VANGUARD TOTAL STOCK MARKET ETF | TOTAL STK MKT",
+    "rows": 463
+   }
+  ]
+ },
+ {
+  "ticker": "VTV",
+  "cusip": "922908744",
+  "rows": 24181,
+  "reported_as": [
+   {
+    "name": "VANGUARD INDEX FDS | VALUE ETF",
+    "rows": 17266
+   },
+   {
+    "name": "VANGUARD VALUE ETF | ETF",
+    "rows": 1550
+   },
+   {
+    "name": "VANGUARD VALUE ETF | UIE",
+    "rows": 745
+   }
+  ]
+ },
+ {
+  "ticker": "VXUS",
+  "cusip": "921909768",
+  "rows": 14066,
+  "reported_as": [
+   {
+    "name": "VANGUARD STAR FDS | VG TL INTL STK F",
+    "rows": 9958
+   },
+   {
+    "name": "VANGUARD TOTAL INTERNATIONAL STOCK ETF | ETF",
+    "rows": 717
+   },
+   {
+    "name": "VANGUARD TOTAL | UIT EXCHANGE TRADED",
+    "rows": 647
+   }
+  ]
+ },
+ {
+  "ticker": "VYM",
+  "cusip": "921946406",
+  "rows": 17286,
+  "reported_as": [
+   {
+    "name": "VANGUARD WHITEHALL FDS | HIGH DIV YLD",
+    "rows": 13021
+   },
+   {
+    "name": "VANGUARD HIGH DIVIDEND YIELD INDEX ETF | ETF",
+    "rows": 740
+   },
+   {
+    "name": "VANGUARD HIGH DIVIDEND YIELD ETF | ETF",
+    "rows": 259
+   }
+  ]
+ },
+ {
+  "ticker": "XLB",
+  "cusip": "81369Y100",
+  "rows": 8472,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | SBI MATERIALS",
+    "rows": 4390
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET MAT",
+    "rows": 1520
+   },
+   {
+    "name": "MATERIALS SELECT SECTOR SPDR FUND | ETF",
+    "rows": 265
+   }
+  ]
+ },
+ {
+  "ticker": "XLE",
+  "cusip": "81369Y506",
+  "rows": 19795,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | ENERGY",
+    "rows": 10418
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET ENE",
+    "rows": 3714
+   },
+   {
+    "name": "ENERGY SELECT SECTOR SPDR FUND | ETF",
+    "rows": 665
+   }
+  ]
+ },
+ {
+  "ticker": "XLF",
+  "cusip": "81369Y605",
+  "rows": 18752,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | FINANCIAL",
+    "rows": 9959
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET FIN",
+    "rows": 3521
+   },
+   {
+    "name": "FINANCIAL SELECT SECTOR SPDR FUND | ETF",
+    "rows": 636
+   }
+  ]
+ },
+ {
+  "ticker": "XLK",
+  "cusip": "81369Y803",
+  "rows": 22059,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | TECHNOLOGY",
+    "rows": 11861
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET TEC",
+    "rows": 4315
+   },
+   {
+    "name": "TECHNOLOGY SELECT SECTOR SPDR FUND | ETF",
+    "rows": 742
+   }
+  ]
+ },
+ {
+  "ticker": "XLP",
+  "cusip": "81369Y308",
+  "rows": 11836,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | SBI CONS STPLS",
+    "rows": 6337
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET CON",
+    "rows": 2083
+   },
+   {
+    "name": "CONSUMER STAPLES SELECT SECTOR SPDR FUND | ETF",
+    "rows": 434
+   }
+  ]
+ },
+ {
+  "ticker": "XLRE",
+  "cusip": "81369Y860",
+  "rows": 8127,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | RL EST SEL SEC",
+    "rows": 4584
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET REA",
+    "rows": 1473
+   },
+   {
+    "name": "REAL ESTATE SELECT SECTOR SPDR FUND | ETF",
+    "rows": 266
+   }
+  ]
+ },
+ {
+  "ticker": "XLU",
+  "cusip": "81369Y886",
+  "rows": 14487,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | SBI INT-UTILS",
+    "rows": 7351
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET UTI",
+    "rows": 2794
+   },
+   {
+    "name": "UTILITIES SELECT SECTOR SPDR FUND | ETF",
+    "rows": 536
+   }
+  ]
+ },
+ {
+  "ticker": "XLV",
+  "cusip": "81369Y209",
+  "rows": 17824,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | SBI HEALTHCARE",
+    "rows": 9658
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET HEA",
+    "rows": 3246
+   },
+   {
+    "name": "HEALTH CARE SELECT SECTOR SPDR FUND | ETF",
+    "rows": 615
+   }
+  ]
+ },
+ {
+  "ticker": "XLY",
+  "cusip": "81369Y407",
+  "rows": 12529,
+  "reported_as": [
+   {
+    "name": "SELECT SECTOR SPDR TR | SBI CONS DISCR",
+    "rows": 6689
+   },
+   {
+    "name": "SELECT SECTOR SPDR TR | STATE STREET CON",
+    "rows": 2255
+   },
+   {
+    "name": "CONSUMER DISCRETIONARY SELECT SECTOR SPDR FUND | ETF",
+    "rows": 413
+   }
+  ]
+ }
+]
