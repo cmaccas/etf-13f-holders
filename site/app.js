@@ -34,8 +34,9 @@
   const fmtPct = p => p == null ? "–" : (p > 0 ? "+" : "") + p.toFixed(1) + "%";
   const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const title = s => esc(s).toLowerCase().replace(/\b([a-z])/g, m => m.toUpperCase())
-    .replace(/\b(Llc|Lp|Llp|Inc|Co|Ag|Plc|Na|Usa|Us|Etf|Ii|Iii)\b/g, m => m.toUpperCase());
+  // title-case first, escape last (escaping first turned "&" into "&Amp;")
+  const title = s => esc(String(s ?? "").toLowerCase().replace(/\b([a-z])/g, m => m.toUpperCase())
+    .replace(/\b(Llc|Lp|Llp|Inc|Co|Ag|Plc|Na|Usa|Us|Etf|Ii|Iii)\b/g, m => m.toUpperCase()));
   const edgar = cik => `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=13F-HR&dateb=&owner=include&count=40`;
 
   // ---------- tooltip
@@ -425,7 +426,7 @@
   // ---------- compare: custom groups of ETFs and competitors
   const MAXG = 8;  // eight categorical slots, fixed order (CVD-validated palette)
   const PRESETS = [
-    ["S&P 500", ["IVV", "SPY", "VOO", "SPLG", "RSP"]],
+    ["S&P 500", ["IVV", "SPY", "VOO", "SPYM", "SPLG", "RSP"]],  // SPLG was renamed SPYM in 2025
     ["Total US market", ["VTI", "ITOT", "SCHB", "SPTM"]],
     ["Nasdaq-100", ["QQQ", "QQQM"]],
     ["Spot bitcoin", ["IBIT", "FBTC", "GBTC", "ARKB", "BITB", "BTC", "HODL"]],
