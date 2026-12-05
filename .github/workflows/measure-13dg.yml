@@ -1,0 +1,28 @@
+name: Measure 13D/13G coverage
+
+# One-off measurement: how many ETFs have Schedule 13D/13G filings, who files them,
+# and how often 13F ETF positions name an "other included manager".
+on:
+  workflow_dispatch:
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Get OpenFIGI cache from the data release
+        run: mkdir -p data/raw && gh release download data -p figi_cache.csv -D data/raw --clobber
+      - name: Measure
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python scripts/measure_13dg.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save result to the data release
+        if: always()
+        run: '[ -f data/raw/13dg_measure.json ] && gh release upload data data/raw/13dg_measure.json --clobber || true'
