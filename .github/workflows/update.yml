@@ -75,6 +75,12 @@ jobs:
             --search-minutes "${{ github.event_name == 'push' && '0' || inputs.search_minutes || '25' }}" \
             ${{ inputs.force && '--force' || '' }}
 
+      - name: Fetch new Schedule 13G/13D filings
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          G13_BUDGET_MIN: ${{ github.event_name == 'push' && '5' || '60' }}
+        run: python scripts/g13.py fetch
+
       # Upload even if a later step fails, so downloads are never wasted
       - name: Save changed data to release
         if: always()

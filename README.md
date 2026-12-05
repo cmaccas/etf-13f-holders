@@ -93,6 +93,44 @@ The build writes one compact `issuer/<slug>.json` per issuer (about 2 MB for iSh
 filers report (e.g. "ISHARES TR"). White-label trusts such as Tidal or ETF Series Solutions
 are never used as the issuer, so those funds stay in "Other" (about 1% of value).
 
+### Saved screens and quarterly alerts (`#/saved`)
+
+Compare groups and prospect screens can be saved by name, including prospect weights and the
+market-maker filter, which also travel in the URL. Saved screens live in the browser, with
+JSON export/import. The **Saved** tab lists them and marks any you haven't opened since a newer
+quarter arrived.
+
+**Alerts** run on GitHub in the private repo `cmaccas/etf-13f-alerts`. "🔔 Alert me each
+quarter" opens a pre-filled issue there containing the screen as JSON. Once you submit it, that
+repo's Action (`scripts/alerts.py` from this repo, reading the public site data) posts a snapshot.
+It checks daily, and when a new 13F quarter appears it posts a report: head-to-head changes, new
+holders, exits and 5%+ holders for compare groups; the new top 10 (★ = new), churn in your fund
+and new holders for prospect screens. GitHub notifies the issue author by email and in its mobile
+app. Closing the issue stops the alert. Reports use the same scoring as the site.
+
+### Schedule 13G (5%+ holders)
+
+`scripts/g13.py` collects Schedule 13D/13G filings on ETF trusts. They have been filed as
+structured XML since Dec 18 2024. Tickers map to trust CIKs via SEC's ticker files; the
+collector scans EDGAR's quarterly master indexes and parses each new filing's XML once. Results
+are cached in `13g.json` on the data release, and each run fetches only new filings. The build
+keeps each filer's latest 13G per fund (matched by CUSIP) and flags the fund's own
+issuer/affiliate as **issuer / seed**. Holders whose latest filing is under 5% are shown as
+"fell below 5%". On the site:
+
+- **ETF pages:** a "5%+ holders" panel (% of fund, shares, filed date, link to the filing), and a
+  "5%+" badge on matching 13F holders.
+- **Manager pages:** the manager's 5%+ positions.
+- **Prospects:** 5%+ badges. Issuer/seed holders get their own segment and a score of 0. 13G
+  filers that don't match a 13F holder are added as "13G only" candidates.
+
+### Sub-managers
+
+13F filings tag positions to "other included managers" (about 39% of ETF rows). The pipeline
+keeps those tags (`OTHERMANAGER` and the `OTHERMANAGER2` names) and, for the latest quarter,
+writes each manager's ETF positions split by sub-manager. Manager pages show a "By sub-manager"
+table, and expanding a holder on an ETF page shows "Held through …".
+
 ### Data notes
 
 - **"Exited" vs "Not filed yet":** a holder is *Exited* only if it filed a 13F for the quarter
@@ -128,6 +166,7 @@ reprocessed.
 - **Explore ETF universe:** maps one data set and reports how OpenFIGI labels securities and
   how many 13F rows each label covers. Useful when tuning the ETF rule.
 - **Find a CUSIP:** searches a data set by name.
+- **Measure 13D/13G coverage:** one-off count of ETFs with Schedule 13D/13G filings, plus 13F sub-manager usage.
 
 `etfs.csv` and `scripts/etf_pool.csv` now only supply nicer display names for well-known
 tickers. The original 55 ETFs were a seeded random sample (seed 13) from the pool.

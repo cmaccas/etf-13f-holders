@@ -161,3 +161,10 @@ tr.is-star td:first-child { box-shadow: inset 3px 0 0 var(--s4); }
 .seg-f button .n { color: var(--text2); font-weight: 400; margin-left: 4px; }
 .starred h2 { margin-bottom: 4px; }
 .pill.star { border-color: var(--s4); }
+/* 13G + saved screens */
+.badge.g5 { color: var(--s7); border: 1px solid color-mix(in srgb, var(--s7) 50%, transparent); background: transparent; }
+.badge.g-issuer { color: var(--text2); border: 1px dashed var(--line); background: transparent; }
+tr.dim td, .pill.dim { opacity: .6; }
+.nbadge { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 9px; background: var(--s4); color: #1a1a1a; vertical-align: 1px; }
+.nowrap { white-space: nowrap; }
+label.btn { display: inline-block; }

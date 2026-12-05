@@ -40,6 +40,57 @@
     .replace(/\b(Llc|Lp|Llp|Inc|Co|Ag|Plc|Na|Usa|Us|Etf|Ii|Iii)\b/g, m => m.toUpperCase()));
   const edgar = cik => `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${cik}&type=13F-HR&dateb=&owner=include&count=40`;
 
+  // ---------- 13G helpers
+  const g13Url = r => `https://www.sec.gov/Archives/edgar/data/${r.tcik || r.cik}/${String(r.acc || "").replace(/-/g, "")}/`;
+  const fmtPctG = v => v == null ? "–" : (v >= 10 ? v.toFixed(1) : v.toFixed(2)) + "%";
+  const g13Role = r => r.role === "issuer" ? `<span class="badge g-issuer" title="The fund's own issuer or an affiliate, typically seed capital">issuer / seed</span>`
+    : r.below ? `<span class="badge" title="Latest 13G reports the holder fell below 5%">fell below 5%</span>` : "";
+
+  // ---------- saved screens (compare groups + prospect screens), stored in this browser
+  const ALERT_REPO = "cmaccas/etf-13f-alerts";  // private repo whose Action posts quarterly alert reports
+  const SCREENS_KEY = "etf13f.screens";
+  const screenKey = sc => [sc.type, sc.mine || "", [...(sc.t || [])].sort().join(",")].join("|");
+  function loadScreens() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(SCREENS_KEY) || "[]"); } catch (e) { return []; }
+    try {  // one-time migration of compare groups saved before screens existed
+      const old = JSON.parse(localStorage.getItem("etf13f.groups") || "[]");
+      if (old.length) {
+        old.forEach(g => { if (!list.some(x => x.type === "compare" && x.name === g.name)) list.push({ id: "c" + Date.now() + Math.random().toString(36).slice(2, 6), type: "compare", name: g.name, t: g.t, created: Date.now() }); });
+        localStorage.setItem(SCREENS_KEY, JSON.stringify(list)); localStorage.removeItem("etf13f.groups");
+      }
+    } catch (e) { /* ignore */ }
+    return list;
+  }
+  const saveScreens = list => { try { localStorage.setItem(SCREENS_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } };
+  function upsertScreen(sc) {
+    const list = loadScreens(), k = screenKey(sc);
+    const i = list.findIndex(x => x.name === sc.name || screenKey(x) === k);
+    const rec = { ...(i >= 0 ? list[i] : { id: (sc.type[0]) + Date.now().toString(36), created: Date.now() }), ...sc, seen: INDEX.periods.at(-1), updated: Date.now() };
+    if (i >= 0) list[i] = rec; else list.unshift(rec);
+    return saveScreens(list.slice(0, 100)) ? rec : null;
+  }
+  function markSeen(sc) {  // opening a saved screen clears its "new quarter" badge
+    const list = loadScreens(), k = screenKey(sc), latest = INDEX.periods.at(-1);
+    let hit = false;
+    list.forEach(x => { if (screenKey(x) === k && x.seen !== latest) { x.seen = latest; hit = true; } });
+    if (hit) { saveScreens(list); updateNavBadge(); }
+  }
+  const screenHash = sc => sc.type === "compare" ? cmpHash(sc.t, sc.name) : prosHash(sc.mine, sc.t, sc.w, sc.mm);
+  const screenDesc = sc => sc.type === "compare" ? `Compare: ${sc.t.join(", ")}` : sc.mine ? `Prospects for ${sc.mine} vs ${sc.t.join(", ")}` : `Launch prospects vs ${sc.t.join(", ")}`;
+  function alertUrl(sc) {
+    const site = location.origin + location.pathname;
+    const spec = { v: 1, type: sc.type, name: sc.name, t: sc.t, ...(sc.mine ? { mine: sc.mine } : {}), ...(sc.w ? { w: sc.w } : {}), ...(sc.mm != null ? { mm: sc.mm } : {}) };
+    const body = `**${sc.name}** · ${screenDesc(sc)}\n\nA report is posted here each time a new quarter of 13F data is published (and a snapshot right after you submit). Close this issue to stop the alert.\n\n[Open this screen on the site](${site}${screenHash(sc)})\n\n\`\`\`json\n${JSON.stringify(spec)}\n\`\`\`\n<!-- etf13f-alert -->`;
+    return `https://github.com/${ALERT_REPO}/issues/new?` + new URLSearchParams({ title: `🔔 ${sc.name}`, body, labels: "alert" }).toString();
+  }
+  function updateNavBadge() {
+    const el = document.querySelector('.nav a[href="#/saved"]');
+    if (!el || !INDEX) return;
+    const n = loadScreens().filter(x => x.seen && x.seen !== INDEX.periods.at(-1)).length;
+    el.innerHTML = "Saved" + (n ? ` <span class="nbadge" title="${n} saved screen(s) have a newer quarter">${n}</span>` : "");
+  }
+
   // ---------- tooltip
   function showTip(e, html) { tip.innerHTML = html; tip.hidden = false; moveTip(e); }
   function moveTip(e) {
@@ -260,6 +311,7 @@
         <div class="card chart"><h2>Number of 13F holders</h2><div id="c1"></div></div>
         <div class="card chart"><h2>Shares held by 13F filers</h2><div id="c2"></div></div>
       </div>
+      ${g13Panel(d)}
       <div class="card">
         <div class="toolbar">
           <div class="seg" role="group" aria-label="Filter holders">
@@ -300,6 +352,19 @@
     app.querySelectorAll(".also").forEach(fillAlso);
   }
 
+  function g13Panel(d) {
+    const g = d.g13 || [];
+    if (!g.length) return "";
+    const in13f = new Set(d.holders.map(h => h[0])), last = d.px.length - 1, px = d.px[last] || 0;
+    return `<div class="card"><h2>5%+ holders · Schedule 13G</h2>
+      <p class="muted small">Owners of 5% or more of the fund, from their latest Schedule 13G (structured filings since Dec 2024). Percentages are of the fund's shares outstanding as reported on the filing date.</p>
+      <table><thead><tr><th class="l">Holder</th><th>% of fund</th><th>Shares</th><th>Value now</th><th class="l">Filed</th><th class="l"></th><th class="l">Filing</th></tr></thead><tbody>
+      ${g.map(r => `<tr class="${r.below ? "dim" : ""}"><td class="l">${in13f.has(r.cik) ? `<a href="#/holder/${r.cik}">${title(r.f)}</a>` : title(r.f)}${r.p && r.p.length ? `<div class="muted small">with ${r.p.map(title).join(", ")}</div>` : ""}${!in13f.has(r.cik) && r.role !== "issuer" ? ' <span class="badge" title="Not matched to any of this fund\'s 13F holders">13G only</span>' : ""}</td>
+        <td><b>${fmtPctG(r.pct)}</b></td><td>${r.sh ? fmtN(r.sh) : "–"}</td><td>${r.sh && px ? fmtUSD(r.sh * px) : "–"}</td><td class="l">${esc(r.d)}</td><td class="l">${g13Role(r)}</td>
+        <td class="l"><a href="${g13Url(r)}" target="_blank" rel="noopener">${esc((r.form || "").replace("SCHEDULE ", ""))} ↗</a></td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+
   // ---------- "also holds" panel inside an expanded holder row
   const filerCache = {};
   const loadFiler = cik => filerCache[cik] || (filerCache[cik] = getJSON(`data/filer/${cik}.json`));
@@ -310,7 +375,10 @@
     const P = f.periods, held = f.positions.filter(p => (p[1][i] || 0) > 0).map(([tk, sh]) => [tk, sh, vals(tk, sh)]);
     const total = held.reduce((a, p) => a + p[2][i], 0), others = held.filter(p => p[0] !== self);
     const top = others.slice().sort((a, b) => b[2][i] - a[2][i]).slice(0, 12);
-    el.innerHTML = `<h2>Other ETFs this manager holds · ${P[i]}</h2>
+    const split = f.subs && f.subs[self];
+    const splitHtml = split && i === P.length - 1 ? (() => { const tot = split.reduce((a, x) => a + x[1], 0);
+      return `<p class="small"><b>Held through:</b> ${split.map(([nm, v]) => `${title(nm)} <span class="muted">${tot ? (v / tot * 100).toFixed(0) : 0}%</span>`).join(" · ")}</p>`; })() : "";
+    el.innerHTML = `${splitHtml}<h2>Other ETFs this manager holds · ${P[i]}</h2>
       <p class="muted">${fmtN(others.length)} other ETFs · ${fmtUSD(total)} across all ${fmtN(held.length)} ETFs it holds</p>
       ${top.length ? `<table><thead><tr><th class="l">ETF</th><th>Shares</th><th>Value</th>${i > 0 ? "<th>Δ shares</th>" : ""}</tr></thead><tbody>
       ${top.map(([tk, sh, val]) => { const dl = i > 0 && sh[i - 1] != null ? sh[i] - sh[i - 1] : null;
@@ -319,6 +387,27 @@
       <p><a href="#/holder/${cik}">See all of this manager's ETF holdings and history →</a> · <a href="${edgar(cik)}" target="_blank" rel="noopener">13F filings on EDGAR ↗</a></p>`;
   }
   const etfName = tk => (ETF[tk] || {}).n || "";
+
+  function holderExtras(f) {
+    let out = "";
+    const g = (f.g13 || []).slice().sort((a, b) => (a.below || 0) - (b.below || 0) || (b.pct || 0) - (a.pct || 0));
+    if (g.length) out += `<div class="card"><h2>5%+ positions · Schedule 13G</h2>
+      <p class="muted small">ETFs where this manager reported owning 5% or more of the fund on its latest Schedule 13G.</p>
+      <div class="sugg">${g.map(r => `<a class="pill ${r.below ? "dim" : ""}" href="#/${esc(r.t)}"><b>${esc(shownTk(ETF[r.t]))}</b> ${fmtPctG(r.pct)} <span class="muted">${esc(r.d)}${r.below ? " · below 5%" : ""}</span></a>`).join("")}</div></div>`;
+    if (f.subs) {
+      const last = f.periods.length - 1, agg = {};
+      Object.entries(f.subs).forEach(([tk, parts]) => parts.forEach(([nm, sh]) => {
+        const a = agg[nm] || (agg[nm] = { v: 0, n: 0 }); a.v += sh * pxOf(tk, last); a.n++;
+      }));
+      const rows = Object.entries(agg).sort((a, b) => b[1].v - a[1].v), tot = rows.reduce((a, [, x]) => a + x.v, 0);
+      out += `<div class="card"><h2>By sub-manager · ${f.periods[last]}</h2>
+        <p class="muted small">This 13F tags ETF positions to the "other included managers" it reports for. Positions without a tag are shown as the filer itself.</p>
+        <table><thead><tr><th class="l">Sub-manager</th><th>ETF value</th><th>Share</th><th>ETF positions</th></tr></thead><tbody>
+        ${rows.map(([nm, x]) => `<tr><td class="l">${title(nm)}</td><td>${fmtUSD(x.v)}</td><td>${tot ? (x.v / tot * 100).toFixed(1) + "%" : "–"}</td><td>${fmtN(x.n)}</td></tr>`).join("")}
+        </tbody></table></div>`;
+    }
+    return out;
+  }
 
   // ---------- holder page
   const hstate = { cik: null, sel: 0, filter: "all", sort: { k: "value", dir: -1 }, limit: 100 };
@@ -363,6 +452,7 @@
         <div class="card chart"><h2>Value in ETFs</h2><div id="hc1"></div></div>
         <div class="card chart"><h2>Number of ETFs held</h2><div id="hc2"></div></div>
       </div>
+      ${holderExtras(f)}
       <div class="card">
         <div class="toolbar"><div class="seg" role="group" aria-label="Filter ETFs">
           ${[["all", "All held"], ["new", "New"], ["add", "Added"], ["red", "Reduced"], ["exit", "Exited"]].filter(([key]) => key === "all" || i > 0)
@@ -395,8 +485,9 @@
 
   function holderRow(r, d, i) {
     const P = d.periods, open = state.open.has(r.cik);
+    const g = (d.g13 || []).find(x => x.cik === r.cik && !x.below);
     let s = `<tr class="row" data-cik="${r.cik}">
-      <td class="l">${open ? "▾" : "▸"} <a href="#/holder/${r.cik}">${title(r.name)}</a></td>
+      <td class="l">${open ? "▾" : "▸"} <a href="#/holder/${r.cik}">${title(r.name)}</a>${g ? ` <span class="badge g5" title="Schedule 13G: ${fmtPctG(g.pct)} of the fund as of ${esc(g.d)}">5%+ · ${fmtPctG(g.pct)}</span>` : ""}</td>
       <td>${fmtN(r.shares)}</td><td>${fmtUSD(r.value)}</td><td>${r.shares ? r.pctOf.toFixed(2) + "%" : "–"}</td>
       ${i > 0 ? `<td class="${cls(r.chg)}">${r.chg == null ? "–" : (r.chg > 0 ? "+" : "") + fmtN(r.chg)}</td><td class="${cls(r.chgPct)}">${r.st === "new" ? "new" : fmtPct(r.chgPct)}</td>` : ""}
       <td>${spark(r.sh.slice(0, i + 1))}</td>
@@ -609,9 +700,6 @@
     ["Dividend", ["SCHD", "VYM", "DVY", "HDV", "DGRO"]],
     ["T-bills / short Treasuries", ["SGOV", "BIL", "SHV", "USFR", "TFLO"]],
   ];
-  const SAVE_KEY = "etf13f.groups";
-  const loadGroups = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || "[]"); } catch (e) { return []; } };
-  const saveGroups = g => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(g)); return true; } catch (e) { return false; } };
   const cmp = { key: "", sel: 0, view: "all", sort: { k: "total", dir: -1 }, q: "", limit: 100 };
   const color = k => `var(--s${k + 1})`;
   const swatch = k => `<span class="sw" style="background:${color(k)}"></span>`;
@@ -639,7 +727,8 @@
     const ts = [...new Set((params.get("t") || "").split(",").map(s => decodeURIComponent(s).trim().toUpperCase()).filter(t => ETF[t]))].slice(0, MAXG);
     const name = params.get("n") || "";
     document.title = (name || "Compare ETFs") + " · 13F holders";
-    const groups = loadGroups();
+    const groups = loadScreens().filter(x => x.type === "compare");
+    if (ts.length >= 2) markSeen({ type: "compare", t: ts });
     const presets = PRESETS.map(([n, list]) => [n, list.filter(t => ETF[t])]).filter(([, l]) => l.length >= 2);
     const sugg = competitors(ts);
     app.innerHTML = `
@@ -652,12 +741,12 @@
         </div>
         ${sugg.length && ts.length < MAXG ? `<div class="sugg"><span class="muted">Suggested competitors:</span> ${sugg.map(e => `<button class="pill" data-add="${esc(e.t)}">+ ${esc(shownTk(e))} <span class="muted">${esc(e.n)}</span></button>`).join("")}</div>` : ""}
         <div class="grp">
-          ${ts.length >= 2 ? `<input id="gname" placeholder="Name this group" value="${esc(name)}"><button class="btn" id="gsave">Save group</button>` : ""}
+          ${ts.length >= 2 ? `<input id="gname" placeholder="Name this group" value="${esc(name)}"><button class="btn" id="gsave">Save group</button><button class="btn" id="galert" title="Get a report on GitHub each quarter">🔔 Alert me each quarter</button>` : ""}
           ${ts.length ? `<button class="btn" id="gclear">Clear</button>` : ""}
           ${ts.length >= 2 ? `<label class="muted">Find prospects for <select id="gpros"><option value="">choose your fund…</option>${ts.map(t => `<option value="${esc(t)}">${esc(shownTk(ETF[t]))}</option>`).join("")}<option value="__launch">a new fund like these</option></select></label>` : ""}
           <span id="gmsg" class="muted"></span>
         </div>
-        ${groups.length ? `<div class="sugg"><span class="muted">Your saved groups:</span> ${groups.map((g, gi) => `<span class="pill"><a href="${cmpHash(g.t, g.name)}">${esc(g.name)}</a> <span class="muted">${g.t.length}</span><button data-del="${gi}" aria-label="Delete ${esc(g.name)}">×</button></span>`).join("")}</div>` : ""}
+        ${groups.length ? `<div class="sugg"><span class="muted">Your saved groups:</span> ${groups.map(g => `<span class="pill"><a href="${cmpHash(g.t, g.name)}">${esc(g.name)}</a> <span class="muted">${g.t.length}</span><button data-del="${g.id}" aria-label="Delete ${esc(g.name)}">×</button></span>`).join("")} <a class="small" href="#/saved">All saved screens →</a></div>` : ""}
         ${presets.length ? `<div class="sugg"><span class="muted">Start from a preset:</span> ${presets.map(([n, l]) => `<a class="pill" href="${cmpHash(l, n)}">${esc(n)} <span class="muted">${l.length}</span></a>`).join("")}</div>` : ""}
       </div>
       <div id="cres">${ts.length < 2 ? `<p class="muted">Add at least two ETFs to compare.</p>` : `<p class="muted">Loading ${ts.length} funds…</p>`}</div>`;
@@ -672,13 +761,17 @@
     });
     $("#gsave")?.addEventListener("click", () => {
       const nm = $("#gname").value.trim() || ts.join(" vs ");
-      const g = loadGroups().filter(x => x.name !== nm);
-      g.unshift({ name: nm, t: ts });
-      $("#gmsg").textContent = saveGroups(g.slice(0, 50)) ? "Saved in this browser." : "Couldn't save here (browser storage is off); bookmark the link instead.";
-      history.replaceState(null, "", cmpHash(ts, nm));
+      $("#gmsg").textContent = upsertScreen({ type: "compare", name: nm, t: ts }) ? "Saved in this browser (see Saved)." : "Couldn't save here (browser storage is off); bookmark the link instead.";
+      history.replaceState(null, "", cmpHash(ts, nm)); updateNavBadge();
+    });
+    $("#galert")?.addEventListener("click", () => {
+      const nm = $("#gname").value.trim() || ts.join(" vs ");
+      upsertScreen({ type: "compare", name: nm, t: ts }); updateNavBadge();
+      window.open(alertUrl({ type: "compare", name: nm, t: ts }), "_blank", "noopener");
+      $("#gmsg").textContent = "Saved. Submit the GitHub issue that just opened to switch the alert on.";
     });
     app.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", e => {
-      e.preventDefault(); const g = loadGroups(); g.splice(+b.dataset.del, 1); saveGroups(g); renderCompare(params);
+      e.preventDefault(); saveScreens(loadScreens().filter(x => x.id !== b.dataset.del)); updateNavBadge(); renderCompare(params);
     }));
     const inp = $("#cadd"), dd = $("#csug");
     if (inp) {
@@ -903,16 +996,23 @@
     buying: ["Buying", "Added to these funds last quarter"],
     holding: ["Holding", "Holds these funds, little change last quarter"],
     selling: ["Selling", "Cut these funds last quarter"],
+    seed: ["Issuer / seed", "The fund's own issuer or an affiliate (Schedule 13G), typically seed capital: not a buyer"],
   };
   const OPP = new Set(["conquest", "winback", "expand", "buying"]);
   const pst = { key: "", sel: 0, seg: "opp", q: "", limit: 50, hideMM: true, w: { size: 45, mom: 25, focus: 20, breadth: 10 } };
-  const prosHash = (mine, ts) => "#/prospects?" + (mine ? "mine=" + encodeURIComponent(mine) + "&" : "") + "t=" + ts.map(encodeURIComponent).join(",");
+  const prosHash = (mine, ts, w, mm) => "#/prospects?" + (mine ? "mine=" + encodeURIComponent(mine) + "&" : "") + "t=" + ts.map(encodeURIComponent).join(",")
+    + (w ? "&w=" + [w.size, w.mom, w.focus, w.breadth].join(",") : "") + (mm != null ? "&mm=" + (mm ? 1 : 0) : "");
 
   async function renderProspects(params) {
     const mineRaw = (params.get("mine") || "").trim().toUpperCase();
     const mine = ETF[mineRaw] ? mineRaw : "";
     const ts = [...new Set((params.get("t") || "").split(",").map(s => s.trim().toUpperCase()).filter(t => ETF[t] && t !== mine))].slice(0, MAXG);
     document.title = (mine ? `Prospects for ${mine}` : "Prospect finder") + " · 13F holders";
+    const wq = (params.get("w") || "").split(",").map(Number);
+    if (wq.length === 4 && wq.every(n => n >= 0 && n <= 100)) pst.w = { size: wq[0], mom: wq[1], focus: wq[2], breadth: wq[3] };
+    if (params.get("mm") != null) pst.hideMM = params.get("mm") !== "0";
+    const saved = loadScreens().find(x => x.type === "prospects" && screenKey(x) === screenKey({ type: "prospects", mine, t: ts }));
+    if (ts.length) markSeen({ type: "prospects", mine, t: ts });
     const sugg = competitors(mine ? [mine, ...ts] : ts);
     const stars = loadStars(), starList = Object.entries(stars);
     app.innerHTML = `
@@ -928,7 +1028,9 @@
               ${ts.length < MAXG ? `<span class="addwrap"><input id="padd" type="search" placeholder="Add a competitor…" autocomplete="off"><ul id="pasug" class="dd" hidden></ul></span>` : ""}</div></div>
         </div>
         ${sugg.length && ts.length < MAXG ? `<div class="sugg"><span class="muted">Suggested:</span> ${sugg.map(e => `<button class="pill" data-padd="${esc(e.t)}">+ ${esc(shownTk(e))} <span class="muted">${esc(e.n)}</span></button>`).join("")}</div>` : ""}
-        ${ts.length ? `<p class="small"><a href="${cmpHash(mine ? [mine, ...ts] : ts)}">Compare these funds side by side →</a></p>` : ""}
+        ${ts.length ? `<div class="grp"><input id="psname" placeholder="Name this screen" value="${esc(saved ? saved.name : (mine ? mine + " prospects" : "Launch: " + ts.slice(0, 3).join(", ")))}">
+          <button class="btn" id="pssave">${saved ? "Update saved screen" : "Save screen"}</button><button class="btn" id="psalert" title="Get a report on GitHub each quarter">🔔 Alert me each quarter</button>
+          <span id="psmsg" class="muted"></span><a class="small" href="${cmpHash(mine ? [mine, ...ts] : ts)}">Compare these funds side by side →</a></div>` : ""}
       </div>
       ${starList.length ? `<div class="card starred"><h2>★ My prospects <span class="muted">(${starList.length}, saved in this browser)</span></h2>
         <div class="sugg">${starList.sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0)).map(([cik, s]) => `<span class="pill star"><a href="#/holder/${cik}">${title(s.name)}</a><button data-unstar="${cik}" aria-label="Unstar">×</button></span>`).join("")}</div>
@@ -936,6 +1038,13 @@
       <div id="pres">${ts.length ? `<p class="muted">Loading ${ts.length + (mine ? 1 : 0)} funds…</p>` : `<p class="muted">Add at least one competitor or comparable fund to find prospects.</p>`}</div>`;
 
     const setP = (m, list) => { location.hash = prosHash(m, list); };
+    const curScreen = () => ({ type: "prospects", name: ($("#psname").value.trim() || (mine ? mine + " prospects" : "Launch prospects")), mine, t: ts, w: { ...pst.w }, mm: pst.hideMM });
+    $("#pssave")?.addEventListener("click", () => { $("#psmsg").textContent = upsertScreen(curScreen()) ? "Saved in this browser (see Saved)." : "Couldn't save: browser storage is off."; updateNavBadge(); });
+    $("#psalert")?.addEventListener("click", () => {
+      const sc = curScreen(); upsertScreen(sc); updateNavBadge();
+      window.open(alertUrl(sc), "_blank", "noopener");
+      $("#psmsg").textContent = "Saved. Submit the GitHub issue that just opened to switch the alert on.";
+    });
     app.querySelector("[data-unmine]")?.addEventListener("click", () => setP("", ts));
     app.querySelectorAll("[data-prm]").forEach(b => b.addEventListener("click", () => setP(mine, ts.filter(t => t !== b.dataset.prm))));
     app.querySelectorAll("[data-padd]").forEach(b => b.addEventListener("click", () => setP(mine, [...ts, b.dataset.padd])));
@@ -989,6 +1098,16 @@
     files.forEach((d, k) => d.holders.forEach(([cik, name, sh]) => { rec(cik, name).comp[k] = sh; }));
     if (own) own.holders.forEach(([cik, name, sh]) => { rec(cik, name).own = sh; });
     const px = files.map(d => d.px), opx = own ? own.px : null;
+    // Schedule 13G: who owns 5%+ of which fund in this group; issuer/seed holders are not prospects
+    const g13 = new Map();
+    [...files.map((d, k) => [d, ts[k]]), ...(own ? [[own, mine]] : [])].forEach(([d, tk]) => (d.g13 || []).filter(r => !r.below).forEach(r => {
+      const key = r.cik || r.f; (g13.get(key) || g13.set(key, []).get(key)).push({ ...r, tk });
+    }));
+    if (latest) g13.forEach((list, key) => {  // 5%+ holders that don't file 13F: add them as candidates
+      if (M.has(key)) return;
+      const r0 = rec(key, list[0].f); r0.only13g = true;
+      list.forEach(g => { const k = ts.indexOf(g.tk); if (k >= 0 && g.sh) { r0.comp[k] = Array(nP).fill(null); r0.comp[k][j] = g.sh; } else if (g.tk === mine && g.sh) { r0.own = Array(nP).fill(null); r0.own[j] = g.sh; } });
+    });
     const rows = [];
     M.forEach(r => {
       const vals = ts.map((_, k) => (r.comp[k][j] || 0) * (px[k][j] || 0));
@@ -1007,8 +1126,10 @@
       let seg;
       if (own) seg = compV <= 0 ? "loyal" : ownV > 0 ? (ownV < compV ? "expand" : "loyal") : everOwn ? "winback" : "conquest";
       else seg = j > 0 && buy > Math.max(1e5, 0.05 * compV) ? "buying" : j > 0 && buy < -Math.max(1e5, 0.05 * Math.max(compV, prevV)) ? "selling" : "holding";
+      const gl = g13.get(r.cik) || [];
+      if (gl.some(g => g.role === "issuer")) seg = "seed";
       const w = latest ? wallet.get(r.cik) : null;
-      rows.push({ cik: r.cik, name: r.name, vals, compV, ownV, buy: j > 0 ? buy : null, ownBuy, held, seg, opp: OPP.has(seg),
+      rows.push({ g13: gl, only13g: !!r.only13g, cik: r.cik, name: r.name, vals, compV, ownV, buy: j > 0 ? buy : null, ownBuy, held, seg, opp: OPP.has(seg),
                   focus: w ? (compV + ownV) / w * 100 : null, mm: MM_RX.test(r.name), r });
     });
     // score: each part scaled 0..1 across the candidate pool, then weighted
@@ -1026,6 +1147,7 @@
       if (x.seg === "expand") sc *= 0.75 + 0.25 * (x.compV / (x.compV + x.ownV));  // bigger gap, bigger opportunity
       if (x.seg === "loyal") sc *= 0.5;
       if (x.seg === "selling") sc *= 0.7;
+      if (x.seg === "seed") sc = 0;
       x.score = Math.round(Math.max(0, Math.min(1, sc)) * 100);
       x.parts = { size, mom, focus, breadth };
     });
@@ -1036,7 +1158,8 @@
       if (top.length) bits.push(top.map(([v, k]) => `${fmtUSD(v)} in ${tk(k)}`).join(" + "));
       if (x.buy != null && Math.abs(x.buy) >= 5e4) bits.push(`<span class="${cls(x.buy)}">${x.buy > 0 ? "added" : "cut"} ${fmtUSD(Math.abs(x.buy))} last quarter</span>`);
       if (x.focus != null && x.focus >= 0.5) bits.push(`${x.focus.toFixed(x.focus < 10 ? 1 : 0)}% of its ETF holdings in this theme`);
-      if (own) bits.push(x.seg === "conquest" ? `has never held ${esc(mine)}` : x.seg === "winback" ? `sold out of ${esc(mine)}` : x.ownV > 0 ? `holds ${fmtUSD(x.ownV)} of ${esc(mine)}` : "");
+      if (x.g13.length) bits.push(x.g13.map(g => `owns ${fmtPctG(g.pct)} of ${esc(shownTk(ETF[g.tk]))} (13G)`).join(", "));
+      if (own) bits.push(x.seg === "seed" ? "" : x.seg === "conquest" ? `has never held ${esc(mine)}` : x.seg === "winback" ? `sold out of ${esc(mine)}` : x.ownV > 0 ? `holds ${fmtUSD(x.ownV)} of ${esc(mine)}` : "");
       return bits.filter(Boolean).join(" · ");
     };
     const stars = loadStars();
@@ -1048,10 +1171,10 @@
       && (!q || x.name.toLowerCase().includes(q) || x.cik.includes(q)));
     view.sort((a, b) => b.score - a.score || b.compV - a.compV);
     const top10 = base.filter(x => x.opp).sort((a, b) => b.score - a.score || b.compV - a.compV).slice(0, 10);
-    const segs = own ? ["conquest", "winback", "expand", "loyal"] : ["buying", "holding", "selling"];
+    const segs = (own ? ["conquest", "winback", "expand", "loyal"] : ["buying", "holding", "selling"]).concat(base.some(x => x.seg === "seed") ? ["seed"] : []);
     const mkts = files.reduce((a, d) => a + d.totals[j].value, 0);
     const card = (x, i) => `<div class="pcard ${stars[x.cik] ? "is-star" : ""}" data-cik="${x.cik}">
-        <div class="ptop"><span class="rank">${i + 1}</span><a href="#/holder/${x.cik}"><b>${title(x.name)}</b></a>
+        <div class="ptop"><span class="rank">${i + 1}</span>${x.only13g ? `<b>${title(x.name)}</b>` : `<a href="#/holder/${x.cik}"><b>${title(x.name)}</b></a>`}
           <button class="starbtn" data-star="${x.cik}" aria-pressed="${!!stars[x.cik]}" title="${stars[x.cik] ? "Remove from" : "Add to"} my prospects">${stars[x.cik] ? "★" : "☆"}</button></div>
         <div class="pmeta"><span class="seg seg-${x.seg}" title="${SEG[x.seg][1]}">${SEG[x.seg][0]}</span><span class="score" title="Size ${Math.round(x.parts.size * 100)} · momentum ${Math.round(x.parts.mom * 100)} · focus ${Math.round(x.parts.focus * 100)} · breadth ${Math.round(x.parts.breadth * 100)}">Score <b>${x.score}</b></span></div>
         <div class="pwhy">${why(x)}</div></div>`;
@@ -1085,7 +1208,7 @@
           ${j > 0 ? `<th title="Net buying in the competitor funds, at this quarter's prices">Δ competitors</th>` : ""}<th title="Share of its ETF holdings in these funds">Focus</th></tr></thead><tbody>
           ${view.slice(0, pst.limit).map((x, i) => `<tr class="${stars[x.cik] ? "is-star" : x.opp ? "is-opp" : ""}">
             <td><button class="starbtn" data-star="${x.cik}" aria-pressed="${!!stars[x.cik]}" title="${stars[x.cik] ? "Remove from" : "Add to"} my prospects">${stars[x.cik] ? "★" : "☆"}</button></td>
-            <td class="l muted">${i + 1}</td><td class="l"><a href="#/holder/${x.cik}">${title(x.name)}</a>${x.mm ? ' <span class="badge">trading desk</span>' : ""}<div class="pwhy small">${why(x)}</div></td>
+            <td class="l muted">${i + 1}</td><td class="l">${x.only13g ? title(x.name) : `<a href="#/holder/${x.cik}">${title(x.name)}</a>`}${x.mm ? ' <span class="badge">trading desk</span>' : ""}${x.g13.length && x.seg !== "seed" ? ' <span class="badge g5">5%+ holder</span>' : ""}${x.only13g && x.seg !== "seed" ? ' <span class="badge" title="Found through Schedule 13G; not matched to a 13F filer">13G only</span>' : ""}<div class="pwhy small">${why(x)}</div></td>
             <td><b>${x.score}</b></td><td class="l"><span class="seg seg-${x.seg}" title="${SEG[x.seg][1]}">${SEG[x.seg][0]}</span></td>
             ${x.vals.map(v => `<td>${v > 0 ? fmtUSD(v) : '<span class="muted">–</span>'}</td>`).join("")}${own ? `<td>${x.ownV > 0 ? fmtUSD(x.ownV) : '<span class="muted">–</span>'}</td>` : ""}
             ${j > 0 ? `<td class="${cls(x.buy)}">${x.buy == null || Math.abs(x.buy) < 1 ? "–" : (x.buy > 0 ? "+" : "−") + fmtUSD(Math.abs(x.buy))}</td>` : ""}
@@ -1097,8 +1220,9 @@
 
     const redraw = () => drawProspects(mine, ts, files, own);
     $("#ppsel").addEventListener("change", e => { pst.sel = +e.target.value; pst.limit = 50; redraw(); });
-    $("#pmm").addEventListener("change", e => { pst.hideMM = e.target.checked; redraw(); });
-    $("#pres").querySelectorAll("[data-w]").forEach(r => r.addEventListener("change", () => { pst.w[r.dataset.w] = +r.value; const d = $("#pres details"); redraw(); $("#pres details").open = true; }));
+    const syncUrl = () => history.replaceState(null, "", prosHash(mine, ts, pst.w, pst.hideMM));
+    $("#pmm").addEventListener("change", e => { pst.hideMM = e.target.checked; syncUrl(); redraw(); });
+    $("#pres").querySelectorAll("[data-w]").forEach(r => r.addEventListener("change", () => { pst.w[r.dataset.w] = +r.value; syncUrl(); redraw(); $("#pres details").open = true; }));
     $("#pres").querySelectorAll("[data-w]").forEach(r => r.addEventListener("input", () => { r.nextElementSibling.textContent = r.value; }));
     $("#pres").querySelectorAll("[data-ps]").forEach(b => b.addEventListener("click", () => { pst.seg = b.dataset.ps; pst.limit = 50; redraw(); }));
     $("#pmore")?.addEventListener("click", () => { pst.limit += 100; redraw(); });
@@ -1123,6 +1247,48 @@
     renderProspects(new URLSearchParams(location.hash.split("?")[1] || "")).then(() => window.scrollTo(0, y));
   }
 
+  // ---------- saved screens page
+  function renderSaved() {
+    document.title = "Saved screens · 13F holders";
+    const list = loadScreens(), latest = INDEX.periods.at(-1), stars = Object.keys(loadStars()).length;
+    const row = sc => `<tr><td class="l"><a href="${screenHash(sc)}"><b>${esc(sc.name)}</b></a><div class="muted small">${esc(screenDesc(sc))}</div></td>
+      <td class="l">${sc.type === "compare" ? "Compare" : sc.mine ? "Prospects" : "Launch prospects"}</td>
+      <td class="l">${sc.seen && sc.seen !== latest ? `<span class="nbadge">New: ${esc(latest)}</span> <span class="muted small">last opened on ${esc(sc.seen)} data</span>` : `<span class="muted">Up to date (${esc(latest)})</span>`}</td>
+      <td class="l nowrap"><a class="btn" href="${screenHash(sc)}">Open</a> <a class="btn" href="${alertUrl(sc)}" target="_blank" rel="noopener" title="Opens a pre-filled GitHub issue in your private alerts repo">🔔 Alert</a> <button class="btn" data-sdel="${esc(sc.id)}">Delete</button></td></tr>`;
+    app.innerHTML = `
+      <h1>Saved screens</h1>
+      <p class="sub">Compare groups and prospect screens you've saved in this browser. When a new quarter of 13F data arrives, screens you haven't opened since are marked <span class="nbadge">New</span>.</p>
+      <div class="card">
+        ${list.length ? `<table><thead><tr><th class="l">Screen</th><th class="l">Type</th><th class="l">Data</th><th class="l"></th></tr></thead><tbody>${list.map(row).join("")}</tbody></table>`
+          : `<p class="muted">Nothing saved yet. Use "Save group" on <a href="#/compare">Compare</a> or "Save screen" on <a href="#/prospects">Prospects</a>.</p>`}
+        <div class="grp"><button class="btn" id="sexp">Export screens (JSON)</button><label class="btn">Import… <input type="file" id="simp" accept="application/json" hidden></label>
+          <span class="muted small" id="smsg">Screens live in this browser only; export them to move to another browser or computer.</span></div>
+      </div>
+      <div class="card"><h2>🔔 Quarterly alerts</h2>
+        <p>Alerts run on GitHub, in your private repo <a href="https://github.com/${ALERT_REPO}/issues?q=is%3Aissue+label%3Aalert" target="_blank" rel="noopener">${ALERT_REPO}</a>.
+        "Alert" opens a pre-filled issue: submit it, and a GitHub Action posts a snapshot right away, then a report every time a new quarter of 13F data is published.
+        GitHub notifies you by email and in its mobile app. Close the issue to stop an alert.</p>
+        <p class="muted small">Reports cover changes in holders, value and flows (compare), and new top prospects, exits from your fund and 5%+ holders (prospects).</p>
+      </div>
+      ${stars ? `<div class="card"><h2>★ Starred prospects</h2><p>${fmtN(stars)} firms starred. They're listed on the <a href="#/prospects">Prospects</a> page.</p></div>` : ""}`;
+    app.querySelectorAll("[data-sdel]").forEach(b => b.addEventListener("click", () => { saveScreens(loadScreens().filter(x => x.id !== b.dataset.sdel)); updateNavBadge(); renderSaved(); }));
+    $("#sexp").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ screens: loadScreens(), stars: loadStars() }, null, 1)], { type: "application/json" }));
+      a.download = "etf13f_saved_screens.json"; a.click();
+    });
+    $("#simp").addEventListener("change", async e => {
+      try {
+        const data = JSON.parse(await e.target.files[0].text());
+        const cur = loadScreens(), keys = new Set(cur.map(screenKey));
+        (data.screens || []).forEach(sc => { if (sc && sc.type && sc.t && !keys.has(screenKey(sc))) cur.push(sc); });
+        saveScreens(cur);
+        if (data.stars) saveStars({ ...loadStars(), ...data.stars });
+        updateNavBadge(); renderSaved();
+      } catch (err) { $("#smsg").textContent = "That file couldn't be read."; }
+    });
+  }
+
   // ---------- router
   async function route() {
     hideTip();
@@ -1135,6 +1301,7 @@
     else if (/^issuers\b/i.test(h)) await renderIssuers();
     else if (/^compare\b/i.test(h)) await renderCompare(new URLSearchParams(h.split("?")[1] || ""));
     else if (/^prospects\b/i.test(h)) await renderProspects(new URLSearchParams(h.split("?")[1] || ""));
+    else if (/^saved\b/i.test(h)) renderSaved();
     else if (h) await renderETF(h.toUpperCase()); else renderHome();
     window.scrollTo(0, 0);
   }
@@ -1142,6 +1309,7 @@
     try { INDEX = await getJSON("data/index.json"); }
     catch (e) { app.innerHTML = `<div class="warn">Couldn't load data/index.json.</div>`; return; }
     INDEX.etfs.forEach(e => { ETF[e.t] = e; });
+    updateNavBadge();
     if (INDEX.generated) $("#gen").textContent = ` Data updated ${INDEX.generated.slice(0, 10)}.`;
     getJSON("data/filers.json").then(x => { FILERS = x; if (!location.hash.replace(/^#\/?/, "")) renderHome(); }).catch(() => {});
     addEventListener("hashchange", route);

@@ -41,7 +41,7 @@ BASE_URL = "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/"
 MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 HOLDING_COLS = ["ACCESSION_NUMBER", "CUSIP", "NAMEOFISSUER", "TITLEOFCLASS",
-                "VALUE", "SSHPRNAMT", "SSHPRNAMTTYPE", "PUTCALL"]
+                "VALUE", "SSHPRNAMT", "SSHPRNAMTTYPE", "PUTCALL", "OTHERMANAGER"]
 SUB_COLS = ["ACCESSION_NUMBER", "CIK", "FILING_DATE", "SUBMISSIONTYPE", "PERIODOFREPORT",
             "FILINGMANAGER_NAME", "ISAMENDMENT", "AMENDMENTTYPE"]
 
@@ -175,7 +175,7 @@ import figi  # noqa: E402
 
 FIGI_CACHE = RAW / "figi_cache.csv"
 # Bump when the ETF selection rule changes: every data set is then reprocessed.
-RULE = "etp-v2"  # v2: 13F-text ETFs need a majority of filers describing them as ETFs
+RULE = "etp-v3"  # v2: 13F-text ETFs need a majority vote; v3: keep OTHERMANAGER + sub-manager names
 # OpenFIGI labels ETNs as ETPs too; drop them by name (ETFs only).
 ETN_RX = re.compile(r"\bETNS?\d*\b|^IPATH\b|^MICROSECTORS\b|^UBS AG\b|^BARCLAYS\b|^ETRACS\b|^VELOCITYSHARES\b|"
                     r"^CREDIT SUISSE\b|^CS X-?LINKS\b|^X-?LINKS\b")
@@ -259,8 +259,19 @@ def extract(zip_path: Path, name: str, cache: dict) -> dict:
                 c = chunk[m].copy()
                 c["CUSIP"] = tgt[m]
                 parts.append(c)
+        # names of "other included managers" (sub-managers) for filings that hold ETFs
+        try:
+            om = read_table(zf, "OTHERMANAGER2")
+            om = om[[c for c in ["ACCESSION_NUMBER", "SEQUENCENUMBER", "NAME"] if c in om.columns]]
+        except KeyError:
+            om = pd.DataFrame(columns=["ACCESSION_NUMBER", "SEQUENCENUMBER", "NAME"])
     hold = pd.concat(parts) if parts else pd.DataFrame(columns=HOLDING_COLS)
+    for c in HOLDING_COLS:
+        if c not in hold.columns:
+            hold[c] = None
     hold = hold[HOLDING_COLS]
+    om = om[om["ACCESSION_NUMBER"].isin(set(hold["ACCESSION_NUMBER"]))]
+    om.to_csv(RAW / f"{name}.om.csv.gz", index=False, compression="gzip")
     subs.to_csv(RAW / f"{name}.subs.csv.gz", index=False, compression="gzip")
     hold.to_csv(RAW / f"{name}.holdings.csv.gz", index=False, compression="gzip")
     log(f"  {name}: {len(subs):,} 13F-HR filings, {n_rows:,} rows scanned, {len(etf8):,} ETFs "
@@ -284,7 +295,7 @@ def cmd_fetch(args) -> None:
         manifest[name] = {**stats, "processed": now(), "rule": RULE, "source": source}
         save_manifest(manifest)
         figi.save_cache(FIGI_CACHE, cache)
-        mark_changed(f"{name}.subs.csv.gz", f"{name}.holdings.csv.gz", "manifest.json", "figi_cache.csv")
+        mark_changed(f"{name}.subs.csv.gz", f"{name}.holdings.csv.gz", f"{name}.om.csv.gz", "manifest.json", "figi_cache.csv")
 
     if args.local:
         for p in map(Path, args.local):
@@ -374,9 +385,13 @@ def cmd_build(args) -> None:
     # ---- holdings, aggregated one data set at a time (keeps memory flat)
     aggs = []
     trust: dict[str, Counter] = defaultdict(Counter)  # CUSIP -> issuer/trust names filers report
+    sub_split: dict[tuple, Counter] = defaultdict(Counter)  # (CIK, CUSIP) -> sub-manager label -> shares, latest quarter
+    last_p = periods[-1]
     for n in names_ds:
-        h = pd.read_csv(RAW / f"{n}.holdings.csv.gz", dtype=str,
-                        usecols=["ACCESSION_NUMBER", "CUSIP", "NAMEOFISSUER", "VALUE", "SSHPRNAMT", "SSHPRNAMTTYPE", "PUTCALL"])
+        hp = RAW / f"{n}.holdings.csv.gz"
+        cols = pd.read_csv(hp, nrows=0).columns
+        h = pd.read_csv(hp, dtype=str, usecols=[c for c in ["ACCESSION_NUMBER", "CUSIP", "NAMEOFISSUER", "VALUE", "SSHPRNAMT",
+                                                            "SSHPRNAMTTYPE", "PUTCALL", "OTHERMANAGER"] if c in cols])
         for (c, nm), k in h.groupby(["CUSIP", h["NAMEOFISSUER"].fillna("").str.strip().str.upper()]).size().items():
             trust[c][nm] += k
         h = h[h["PUTCALL"].fillna("").str.strip() == ""]           # drop options
@@ -387,6 +402,16 @@ def cmd_build(args) -> None:
         # VALUE was in $thousands until EDGAR 22.4.1 (Jan 3 2023), dollars after
         h["value"] = to_num(h["VALUE"]) * h["filed"].map(lambda f: 1 if f >= "2023-01-03" else 1000)
         aggs.append(h.groupby(["CUSIP", "CIK", "period"], as_index=False)[["shares", "value"]].sum())
+        omp = RAW / f"{n}.om.csv.gz"
+        if "OTHERMANAGER" in h.columns and omp.exists():
+            hl = h[(h["period"] == last_p)]
+            if len(hl):
+                om = pd.read_csv(omp, dtype=str)
+                omap = {(a, str(sq).lstrip("0")): (nm or "").strip() for a, sq, nm in zip(om["ACCESSION_NUMBER"], om["SEQUENCENUMBER"], om["NAME"])}
+                for a, cik, cu, oth, shv in zip(hl["ACCESSION_NUMBER"], hl["CIK"], hl["CUSIP"], hl["OTHERMANAGER"].fillna(""), hl["shares"]):
+                    seqs = [x.strip().lstrip("0") for x in re.split(r"[,;\s]+", str(oth)) if x.strip().lstrip("0")]
+                    label = " + ".join(sorted({omap.get((a, q_), f"Manager #{q_}") for q_ in seqs})) if seqs else ""
+                    sub_split[(cik, cu)][label] += shv
         log(f"  {n}: {len(h):,} rows")
     agg = pd.concat(aggs, ignore_index=True)
     junk = {c for c in agg["CUSIP"].unique() if (cache.get(c) or {}).get("status") == "textetf" and not (cache.get(c) or {}).get("ticker")
@@ -395,6 +420,11 @@ def cmd_build(args) -> None:
     tick = {c: (cache.get(c) or {}).get("ticker") or c for c in agg["CUSIP"].unique()}  # CUSIP if no ticker yet
     agg["ticker"] = agg["CUSIP"].map(tick)
     meta_cusips = agg.groupby("ticker")["CUSIP"].agg(lambda s: sorted(set(s))).to_dict()
+    subs_by_filer: dict[str, dict] = defaultdict(lambda: defaultdict(Counter))
+    for (cik, cu), cnt in sub_split.items():
+        if cu in tick and any(k for k in cnt):  # only when some rows name a sub-manager
+            for lab, v in cnt.items():
+                subs_by_filer[cik][tick[cu]][lab or "(filer itself)"] += v
     agg = agg.groupby(["ticker", "CIK", "period"], as_index=False)[["shares", "value"]].sum()
     agg = agg[agg["shares"] > 0]
     agg["pi"] = agg["period"].map(pidx)
@@ -419,6 +449,8 @@ def cmd_build(args) -> None:
         return {"ticker": tk, "name": nm, "cusips": cs, "issuer": classify.issuer(text, tr[0][0] if tr else ""),
                 "asset": classify.asset_class(text), "lev": classify.leveraged(text),
                 "noticker": tk in cs}
+
+    g13_by_tk, g13_by_cik = load_13g(tick, meta_cusips)
 
     # ---- clean output dirs
     for sub in ("etf", "filer"):
@@ -455,22 +487,29 @@ def cmd_build(args) -> None:
             totals.append({"holders": sum(1 for r in rows if (r[2][j] or 0) > 0), "shares": s, "value": round(s * (p[j] or 0))})
         md = meta(tk)
         fund_info[tk] = {"md": md, "totals": totals}
+        g13 = mark_issuer(g13_by_tk.get(tk, []), md["issuer"])
         (SITE_DATA / "etf" / f"{tk.replace('/', '_')}.json").write_text(json.dumps(
             {**md, "periods": plabels, "period_ends": periods, "filers": filer_counts, "px": p,
-             "totals": totals, "holders": rows}, separators=(",", ":")))
+             "totals": totals, "holders": rows, "g13": g13}, separators=(",", ":")))
         last, prev = totals[-1], (totals[-2] if nP > 1 else {})
         index_rows.append({"t": tk, "n": md["name"], "i": md["issuer"], "a": md["asset"], "l": int(md["lev"]),
                            **({"nt": 1} if md["noticker"] else {}), "c": md["cusips"][0],
                            "h": last["holders"], "v": last["value"], "ph": prev.get("holders"), "pv": prev.get("value"),
-                           "tr": [t["holders"] for t in totals], "px": p})
+                           "tr": [t["holders"] for t in totals], "px": p,
+                           **({"g": sum(1 for x in g13 if not x.get("below"))} if g13 else {})})
     log(f"Wrote {len(index_rows):,} ETF files")
 
     filer_index = []
     for cik, positions in by_filer.items():
         positions.sort(key=lambda r: -((r[1][-1] or 0) * (px[r[0]][-1] or 0)))
+        extra = {}
+        if cik in subs_by_filer:
+            extra["subs"] = {tk: sorted(([k, int(v)] for k, v in c.items()), key=lambda x: -x[1]) for tk, c in subs_by_filer[cik].items()}
+        if cik in g13_by_cik:
+            extra["g13"] = g13_by_cik[cik]
         (SITE_DATA / "filer" / f"{cik}.json").write_text(json.dumps(
             {"cik": cik, "name": names.get(cik, ""), "periods": plabels,
-             "filed": [cik in s for s in filed_sets], "positions": positions}, separators=(",", ":")))
+             "filed": [cik in s for s in filed_sets], "positions": positions, **extra}, separators=(",", ":")))
         held = [r for r in positions if (r[1][-1] or 0) > 0]
         filer_index.append([cik, names.get(cik, ""), len(held), round(sum(r[1][-1] * (px[r[0]][-1] or 0) for r in held))])
     filer_index.sort(key=lambda r: -r[3])
@@ -486,6 +525,65 @@ def cmd_build(args) -> None:
     known = {e["ticker"] for e in load_etfs()} - {r["t"] for r in index_rows}
     if known:
         log(f"  WARNING: tickers from etfs.csv not found in the universe: {', '.join(sorted(known))}")
+
+
+ISSUER_ALIASES = {"iShares": ["BLACKROCK", "ISHARES"], "SPDR": ["STATE STREET", "SSGA", "SPDR"], "Fidelity": ["FMR", "FIDELITY"],
+                  "Avantis": ["AMERICAN CENTURY", "AVANTIS"], "Global X": ["GLOBAL X", "MIRAE"], "Xtrackers": ["DWS", "DEUTSCHE", "XTRACKERS"],
+                  "FlexShares": ["NORTHERN TRUST", "FLEXSHARES"], "Capital Group": ["CAPITAL RESEARCH", "CAPITAL GROUP", "CAPITAL INTERNATIONAL"],
+                  "John Hancock": ["JOHN HANCOCK", "MANULIFE"], "PGIM": ["PRUDENTIAL", "PGIM"], "Putnam": ["PUTNAM", "FRANKLIN"],
+                  "New York Life": ["NEW YORK LIFE", "NYLI", "INDEXIQ"], "AB": ["ALLIANCEBERNSTEIN"], "Morgan Stanley": ["MORGAN STANLEY", "EATON VANCE", "CALVERT"]}
+
+
+def mark_issuer(rows: list, issuer: str) -> list:
+    """Flag 13G holders that are the fund's own issuer/sponsor (typically seed capital)."""
+    keys = ISSUER_ALIASES.get(issuer, [issuer.upper()]) if issuer and issuer != "Other" else []
+    out = []
+    for r in rows:
+        text = " ".join([r["f"]] + r.get("p", [])).upper()
+        out.append({**r, **({"role": "issuer"} if any(k in text for k in keys) else {})})
+    return out
+
+
+def load_13g(tick: dict, meta_cusips: dict):
+    """Latest 13G per (filer, ETF). Returns ({ticker: [holder,...]}, {filer_cik: [position,...]})."""
+    p = RAW / "13g.json"
+    if not p.exists():
+        return {}, {}
+    store = json.loads(p.read_text())
+    by8 = {}
+    for tk, cs in meta_cusips.items():
+        for c in cs:
+            by8[c[:8]] = tk
+    latest: dict[tuple, dict] = {}
+    for acc, f in store.get("filings", {}).items():
+        if f.get("error") or not f.get("persons"):
+            continue
+        tks = {by8[c[:8]] for c in f.get("cusips", []) if c[:8] in by8}
+        if not tks:
+            continue
+        who = f.get("filer_cik") or f["persons"][0]["name"]
+        for tk in tks:
+            k = (who, tk)
+            if k not in latest or (f["filed"], acc) > (latest[k]["filed"], latest[k]["acc"]):
+                latest[k] = {**f, "acc": acc}
+    by_tk: dict[str, list] = defaultdict(list)
+    by_cik: dict[str, list] = defaultdict(list)
+    for (who, tk), f in latest.items():
+        ps = f["persons"]
+        top = max(ps, key=lambda x: (x.get("pct") or 0))
+        pct = top.get("pct")
+        rec = {"f": ps[0]["name"], "cik": f.get("filer_cik", ""), "pct": pct, "sh": top.get("shares"), "d": f["filed"],
+               "e": f.get("event", ""), "form": f.get("form") or f.get("form_idx", ""), "acc": f["acc"],
+               "tcik": f.get("trust_cik", ""), "p": [x["name"] for x in ps[1:4] if x["name"] != ps[0]["name"]]}
+        if pct is not None and pct < 5:
+            rec["below"] = 1  # latest filing reports the holder fell below 5%
+        by_tk[tk].append(rec)
+        if f.get("filer_cik"):
+            by_cik[f["filer_cik"]].append({"t": tk, "pct": pct, "sh": top.get("shares"), "d": f["filed"], **({"below": 1} if rec.get("below") else {})})
+    for v in by_tk.values():
+        v.sort(key=lambda r: (r.get("below", 0), -(r["pct"] or 0)))
+    log(f"13G: {sum(len(v) for v in by_tk.values()):,} holder records across {len(by_tk):,} ETFs")
+    return dict(by_tk), dict(by_cik)
 
 
 def slugify(s: str) -> str:

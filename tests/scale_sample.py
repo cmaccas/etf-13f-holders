@@ -78,6 +78,8 @@ for k, (ds, period, mon) in enumerate(DS):
     sub, cov = io.StringIO(), io.StringIO()
     sub.write("ACCESSION_NUMBER\tFILING_DATE\tSUBMISSIONTYPE\tCIK\tPERIODOFREPORT\n")
     cov.write("ACCESSION_NUMBER\tISAMENDMENT\tAMENDMENTTYPE\tFILINGMANAGER_NAME\n")
+    om2 = io.StringIO()
+    om2.write("ACCESSION_NUMBER\tSEQUENCENUMBER\tCIK\tNAME\n")
     info = io.StringIO()
     info.write("\t".join(COLS) + "\n")
     for f in filers:
@@ -85,6 +87,8 @@ for k, (ds, period, mon) in enumerate(DS):
         acc = f"000{f}-{year[2:]}-{acc_n:06d}"
         sub.write(f"{acc}\t1{k}-{mon}-{year}\t13F-HR\t{f.zfill(10)}\t{period}\n")
         cov.write(f"{acc}\tN\t\tTEST MANAGER {f}\n")
+        if int(f) % 7 == 0:
+            om2.write(f"{acc}\t1\t\tTEST MANAGER {f} PRIVATE WEALTH LLC\n{acc}\t2\t\tTEST MANAGER {f} TRUST CO\n")
         p = port[f]
         for c in list(p):
             if rng.random() < 0.03:
@@ -92,7 +96,8 @@ for k, (ds, period, mon) in enumerate(DS):
                 continue
             p[c] *= rng.uniform(0.85, 1.2)
             sh = int(p[c])
-            info.write(f"{acc}\t1\t{name_of[c][:30]}\tETF\t{c}\t\t{int(sh * PRICE[c])}\t{sh}\tSH\t\tSOLE\t\t{sh}\t0\t0\n")
+            om_seq = (str(1 + (int(c[2:5], 36) % 2)) if int(f) % 7 == 0 else "")
+            info.write(f"{acc}\t1\t{name_of[c][:30]}\tETF\t{c}\t\t{int(sh * PRICE[c])}\t{sh}\tSH\t\tSOLE\t{om_seq}\t{sh}\t0\t0\n")
         if rng.random() < 0.02:
             p[rng.choice(etfs)["cusip"]] = rng.lognormvariate(7, 2)
         for e in rng.sample(etns, 1) + rng.sample(unk, 2) + rng.sample(stocks, 15):
@@ -103,4 +108,17 @@ for k, (ds, period, mon) in enumerate(DS):
         z.writestr("SUBMISSION.tsv", sub.getvalue())
         z.writestr("COVERPAGE.tsv", cov.getvalue())
         z.writestr("INFOTABLE.tsv", info.getvalue())
+        z.writestr("OTHERMANAGER2.tsv", om2.getvalue())
     print(ds, "written")
+
+import json as _json
+g = {"done_quarters": [], "filings": {}}
+for i, e in enumerate(etfs[:40]):
+    holders = [("2001001", "TEST MANAGER 2001001", 7.5 + i % 5), ("9990001", "SOME FAMILY OFFICE LLC", 5.2)]
+    if i % 3 == 0:
+        holders.append(("9990002", e["name"].split()[0] + " CAPITAL MANAGEMENT LLC", 41.0))  # issuer seed
+    for k, (cik, nm, pct) in enumerate(holders):
+        g["filings"][f"0000000000-26-{i:03d}{k}"] = {"trust_cik": "1", "trust": "T", "form_idx": "SCHEDULE 13G", "filed": "2026-02-1" + str(k),
+            "form": "SCHEDULE 13G", "filer_cik": cik, "cusips": [e["cusip"]], "persons": [{"name": nm, "shares": 100000 * (k + 1), "pct": pct, "type": "IA"}]}
+(cache_path.parent / "13g.json").write_text(_json.dumps(g))
+print("13g.json written")
