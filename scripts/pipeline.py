@@ -37,7 +37,11 @@ RAW = ROOT / "data" / "raw"
 SITE_DATA = ROOT / "site" / "data"
 ETFS_CSV = ROOT / "etfs.csv"
 MANIFEST = RAW / "manifest.json"
-BASE_URL = "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/"
+# SEC moved where new data sets are posted (2026); try the newer location first, then the older one.
+BASE_URLS = ["https://www.sec.gov/files/datastandardsinnovation/data/form-13f-data-sets/",
+             "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/"]
+BASE_URL = BASE_URLS[-1]
+LAST_SOURCE: dict[str, str] = {}
 MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 HOLDING_COLS = ["ACCESSION_NUMBER", "CUSIP", "NAMEOFISSUER", "TITLEOFCLASS",
@@ -127,25 +131,29 @@ def user_agent() -> str:
 def download(name: str, dest: Path) -> bool:
     import requests
 
-    url = f"{BASE_URL}{name}_form13f.zip"
     headers = {"User-Agent": user_agent(), "Accept-Encoding": "gzip, deflate"}
-    for attempt in range(4):
-        try:
-            with requests.get(url, headers=headers, stream=True, timeout=120) as r:
-                if r.status_code == 404:
-                    log(f"  {name}: not published yet (404)")
-                    return False
-                r.raise_for_status()
-                with open(dest, "wb") as f:
-                    for chunk in r.iter_content(1 << 20):
-                        f.write(chunk)
-            log(f"  {name}: downloaded {dest.stat().st_size/1e6:.0f} MB")
-            return True
-        except Exception as e:  # noqa: BLE001
-            wait = 10 * (attempt + 1)
-            log(f"  {name}: download error {e!r}; retry in {wait}s")
-            time.sleep(wait)
-    raise RuntimeError(f"failed to download {url}")
+    for base in BASE_URLS:
+        url = f"{base}{name}_form13f.zip"
+        for attempt in range(4):
+            try:
+                with requests.get(url, headers=headers, stream=True, timeout=120) as r:
+                    if r.status_code == 404:
+                        break  # not at this location; try the next one
+                    r.raise_for_status()
+                    with open(dest, "wb") as f:
+                        for chunk in r.iter_content(1 << 20):
+                            f.write(chunk)
+                log(f"  {name}: downloaded {dest.stat().st_size/1e6:.0f} MB from {base}")
+                LAST_SOURCE[name] = url
+                return True
+            except Exception as e:  # noqa: BLE001
+                wait = 10 * (attempt + 1)
+                log(f"  {name}: download error {e!r}; retry in {wait}s")
+                time.sleep(wait)
+        else:
+            raise RuntimeError(f"failed to download {url}")
+    log(f"  {name}: not published yet (404 at both SEC locations)")
+    return False
 
 
 def find_member(zf: zipfile.ZipFile, stem: str) -> str:
@@ -319,7 +327,7 @@ def cmd_fetch(args) -> None:
             if not download(name, zp):
                 continue
             stats = extract(zp, name, cache)
-        done(name, stats, BASE_URL + name + "_form13f.zip")
+        done(name, stats, LAST_SOURCE.get(name, BASE_URL + name + "_form13f.zip"))
         n_done += 1
         time.sleep(1)
     log(f"Fetched {n_done} new data set(s).")
