@@ -373,9 +373,12 @@ def cmd_build(args) -> None:
 
     # ---- holdings, aggregated one data set at a time (keeps memory flat)
     aggs = []
+    trust: dict[str, Counter] = defaultdict(Counter)  # CUSIP -> issuer/trust names filers report
     for n in names_ds:
         h = pd.read_csv(RAW / f"{n}.holdings.csv.gz", dtype=str,
-                        usecols=["ACCESSION_NUMBER", "CUSIP", "VALUE", "SSHPRNAMT", "SSHPRNAMTTYPE", "PUTCALL"])
+                        usecols=["ACCESSION_NUMBER", "CUSIP", "NAMEOFISSUER", "VALUE", "SSHPRNAMT", "SSHPRNAMTTYPE", "PUTCALL"])
+        for (c, nm), k in h.groupby(["CUSIP", h["NAMEOFISSUER"].fillna("").str.strip().str.upper()]).size().items():
+            trust[c][nm] += k
         h = h[h["PUTCALL"].fillna("").str.strip() == ""]           # drop options
         h = h[h["SSHPRNAMTTYPE"].fillna("SH").str.upper() != "PRN"]  # shares only
         h = h.join(acc_info, on="ACCESSION_NUMBER", how="inner")
@@ -412,7 +415,8 @@ def cmd_build(args) -> None:
         raw = next(((cache.get(c) or {}).get("name", "") for c in cs if (cache.get(c) or {}).get("name")), tk)
         nm = overrides.get(tk) or classify.display_name(raw)
         text = f"{raw} {nm}"
-        return {"ticker": tk, "name": nm, "cusips": cs, "issuer": classify.issuer(text),
+        tr = sum((trust[c] for c in cs), Counter()).most_common(1)
+        return {"ticker": tk, "name": nm, "cusips": cs, "issuer": classify.issuer(text, tr[0][0] if tr else ""),
                 "asset": classify.asset_class(text), "lev": classify.leveraged(text),
                 "noticker": tk in cs}
 
@@ -432,6 +436,7 @@ def cmd_build(args) -> None:
         return [(0 if cik in filed_sets[j] else None) if v is None else v for j, v in enumerate(sh)]
 
     index_rows = []
+    fund_info: dict[str, dict] = {}
     by_filer: dict[str, list] = defaultdict(list)
     for tk, g in agg.groupby("ticker", sort=True):
         holders: dict[str, list] = {}
@@ -449,6 +454,7 @@ def cmd_build(args) -> None:
             s = sum(r[2][j] or 0 for r in rows)
             totals.append({"holders": sum(1 for r in rows if (r[2][j] or 0) > 0), "shares": s, "value": round(s * (p[j] or 0))})
         md = meta(tk)
+        fund_info[tk] = {"md": md, "totals": totals}
         (SITE_DATA / "etf" / f"{tk.replace('/', '_')}.json").write_text(json.dumps(
             {**md, "periods": plabels, "period_ends": periods, "filers": filer_counts, "px": p,
              "totals": totals, "holders": rows}, separators=(",", ":")))
@@ -470,6 +476,7 @@ def cmd_build(args) -> None:
     filer_index.sort(key=lambda r: -r[3])
     (SITE_DATA / "filers.json").write_text(json.dumps(filer_index, separators=(",", ":")))
     log(f"Wrote {len(filer_index):,} manager files")
+    write_issuers(fund_info, by_filer, px, names, filed_sets, plabels, periods, nP)
 
     index_rows.sort(key=lambda r: -r["v"])
     index = {"generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -479,6 +486,70 @@ def cmd_build(args) -> None:
     known = {e["ticker"] for e in load_etfs()} - {r["t"] for r in index_rows}
     if known:
         log(f"  WARNING: tickers from etfs.csv not found in the universe: {', '.join(sorted(known))}")
+
+
+def slugify(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "other"
+
+
+def write_issuers(fund_info, by_filer, px, names, filed_sets, plabels, periods, nP) -> None:
+    """One summary file per issuer: its funds, and every manager's position across them by quarter.
+    Managers carry totals only; the site loads a manager's own file for fund-level detail."""
+    issuer_of = {tk: fi["md"]["issuer"] for tk, fi in fund_info.items()}
+    d = SITE_DATA / "issuer"
+    d.mkdir(exist_ok=True)
+    for f in d.glob("*.json"):
+        f.unlink()
+    mgr: dict[str, dict] = defaultdict(dict)  # issuer -> cik -> record
+    wallet: dict[str, list] = {}               # cik -> total ETF value per quarter
+    for cik, positions in by_filer.items():
+        tot = [0.0] * nP
+        for tk, sh in positions:
+            p = px[tk]
+            iss = issuer_of.get(tk, "Other")
+            r = mgr[iss].get(cik)
+            if r is None:
+                r = mgr[iss][cik] = {"v": [0.0] * nP, "n": [0] * nP, "b": [0.0] * nP, "top": Counter()}
+            for j in range(nP):
+                s_ = sh[j] or 0
+                if s_ > 0:
+                    v = s_ * (p[j] or 0)
+                    r["v"][j] += v
+                    r["n"][j] += 1
+                    tot[j] += v
+                if j > 0 and sh[j] is not None and sh[j - 1] is not None:
+                    r["b"][j] += (sh[j] - sh[j - 1]) * (p[j] or 0)  # at this quarter's price: excludes market moves
+            if sh[-1]:
+                r["top"][tk] += sh[-1] * (p[-1] or 0)
+        wallet[cik] = tot
+    index = []
+    for iss, recs in mgr.items():
+        funds = sorted((tk for tk, i in issuer_of.items() if i == iss), key=lambda t: -fund_info[t]["totals"][-1]["value"])
+        flist = []
+        for tk in funds:
+            md, tt = fund_info[tk]["md"], fund_info[tk]["totals"]
+            flist.append({"t": tk, "n": md["name"], "a": md["asset"], "l": int(md["lev"]), **({"nt": 1} if md["noticker"] else {}),
+                          "h": [x["holders"] for x in tt], "v": [x["value"] for x in tt]})
+        rows = []
+        for cik, r in recs.items():
+            if not any(r["v"]):
+                continue
+            filed = [cik in s_ for s_ in filed_sets]
+            # value None = no 13F on file that quarter (not the same as holding nothing)
+            v = [round(x) if filed[j] else None for j, x in enumerate(r["v"])]
+            rows.append([cik, names.get(cik, ""), v, r["n"], [round(x) for x in r["b"]], [round(x) for x in wallet[cik]],
+                         [t for t, _ in r["top"].most_common(4)]])
+        rows.sort(key=lambda x: -(x[2][-1] or 0))
+        vtot = [sum(f["v"][j] for f in flist) for j in range(nP)]
+        uniq = [sum(1 for x in rows if (x[2][j] or 0) > 0) for j in range(nP)]
+        slug = slugify(iss)
+        (d / f"{slug}.json").write_text(json.dumps({"issuer": iss, "slug": slug, "periods": plabels, "period_ends": periods,
+                                                    "funds": flist, "managers": rows}, separators=(",", ":")))
+        index.append({"slug": slug, "name": iss, "funds": len(flist), "held": sum(1 for f in flist if f["h"][-1] > 0),
+                      "v": vtot, "h": uniq})
+    index.sort(key=lambda x: -x["v"][-1])
+    (SITE_DATA / "issuers.json").write_text(json.dumps(index, separators=(",", ":")))
+    log(f"Wrote {len(index)} issuer files")
 
 
 # --------------------------------------------------------------------------- find-cusip

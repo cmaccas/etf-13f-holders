@@ -121,3 +121,6 @@ table.matrix th, table.matrix td { text-align: center; position: static; }
 table.matrix th.l { text-align: left; }
 table.matrix td.diag { color: var(--text2); background: var(--bg); }
 .delta { font-size: 10px; }
+.tkchip { display: inline-block; font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 8px; margin: 1px 0; }
+.iss-detail table { width: auto; min-width: 60%; }
+.iss-detail td, .iss-detail th { padding: 3px 10px; position: static; }
