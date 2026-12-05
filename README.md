@@ -59,6 +59,21 @@ shareable, and named groups can be saved in the browser. For the selected quarte
   quarter, each manager's moved amount is split across the funds it added.
 - **Manager × fund table** with filters (hold 2+, hold just one, switchers) and CSV export.
 
+### Issuers tab (`#/issuers`, `#/issuer/<slug>`)
+
+Lists every issuer with its funds, 13F holders, value held and share of 13F ETF value. An
+issuer's page shows value and holder trends, its funds, and every manager holding any of
+them. For each manager you see the value held, net buying (change in shares × that quarter's
+price), the number of funds held, and the share of the manager's total ETF holdings that sits
+with this issuer. Filters cover new, added, reduced and exited managers. Expanding a manager
+loads its own file and shows which of the issuer's funds it holds.
+
+The build writes one compact `issuer/<slug>.json` per issuer (about 2 MB for iShares) plus
+`issuers.json`. Issuers come from the fund name (including OpenFIGI's abbreviations such as
+"Vngrd" or "Ishrs"). If the name doesn't identify one, the build falls back to the trust name
+filers report (e.g. "ISHARES TR"). White-label trusts such as Tidal or ETF Series Solutions
+are never used as the issuer, so those funds stay in "Other" (about 1% of value).
+
 ### Data notes
 
 - **"Exited" vs "Not filed yet":** a holder is *Exited* only if it filed a 13F for the quarter
