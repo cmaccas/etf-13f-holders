@@ -59,6 +59,25 @@ shareable, and named groups can be saved in the browser. For the selected quarte
   quarter, each manager's moved amount is split across the funds it added.
 - **Manager × fund table** with filters (hold 2+, hold just one, switchers) and CSV export.
 
+### Prospects tab (`#/prospects?mine=GUNR&t=GNR`)
+
+Finds managers who could buy your fund, based on who holds its competitors. Leave "your fund"
+empty to size up a **new launch** against comparable funds.
+
+- **Segments.** With your fund set: *Conquest* (holds competitors, never held yours), *Win back*
+  (held yours before, now only competitors), *Expand* (holds both, more in competitors) and
+  *Loyal*. In launch mode: *Buying*, *Holding* and *Selling* (net change last quarter).
+- **Score (0–100).** A weighted mix of *size* (percentile of competitor holdings within the
+  group), *momentum* (net buying last quarter relative to the position), *theme focus* (share of
+  the manager's ETF holdings in these funds, latest quarter) and *breadth* (how many of the
+  funds it holds). Weights are adjustable. Expand prospects score higher the bigger the gap;
+  Loyal holders are halved and sellers marked down. Every manager gets a plain-English reason.
+- **Top 10 prospects** as cards, plus the full ranked table and CSV. Opportunities are tinted.
+- **★ Star firms** to keep them as your own prospects (saved in the browser, highlighted in
+  their own color everywhere, CSV export).
+- **Market makers and trading desks** (Jane Street, Citadel, Susquehanna and others) hold ETFs as
+  inventory and are hidden by default.
+
 ### Issuers tab (`#/issuers`, `#/issuer/<slug>`)
 
 Lists every issuer with its funds, 13F holders, value held and share of 13F ETF value. An

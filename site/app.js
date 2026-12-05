@@ -617,7 +617,10 @@
   const swatch = k => `<span class="sw" style="background:${color(k)}"></span>`;
   const cmpHash = (ts, name) => "#/compare?t=" + ts.map(encodeURIComponent).join(",") + (name ? "&n=" + encodeURIComponent(name) : "");
 
-  const STOP = new Set(["ETF", "ETFS", "TRUST", "TR", "FUND", "FD", "SHARES", "SHS", "INDEX", "THE", "OF", "AND", "US", "U", "S"]);
+  // generic words and brand names say nothing about what a fund holds
+  const STOP = new Set(["ETF", "ETFS", "TRUST", "TR", "FUND", "FD", "SHARES", "SHS", "INDEX", "THE", "OF", "AND", "US", "U", "S",
+    "SELECT", "SECTOR", "SPDR", "SS", "STATE", "STREET", "ISHARES", "ISHRS", "VANGUARD", "VNGRD", "INVESCO", "SCHWAB",
+    "FIDELITY", "PROSHARES", "DIREXION", "WISDOMTREE", "VANECK", "FIRST", "PORTFOLIO", "PRT", "ETF-USD", "USD"]);
   const words = e => new Set(e.n.toUpperCase().replace(/[^A-Z0-9&+ ]/g, " ").split(/\s+/)
     .filter(w => w && !STOP.has(w) && w.toLowerCase() !== e.i.toLowerCase() && !w.startsWith(e.i.toUpperCase().slice(0, 5))));
   function competitors(ts) {
