@@ -172,7 +172,11 @@ def search_ticker(query: str, hdr: dict) -> tuple[str, str] | None:
     import requests
 
     for attempt in range(6):
-        r = requests.post(SEARCH_URL, json={"query": query, "exchCode": "US"}, headers=hdr, timeout=30)
+        try:
+            r = requests.post(SEARCH_URL, json={"query": query, "exchCode": "US"}, headers=hdr, timeout=30)
+        except requests.RequestException:
+            time.sleep(5 * (attempt + 1))  # dropped connection: back off and retry
+            continue
         if r.status_code == 429:
             time.sleep(max(float(r.headers.get("ratelimit-reset", 0) or 0), 12) + 3 * attempt)
             continue
@@ -213,7 +217,16 @@ def resolve_text_etfs(cache: dict, cache_path: Path | None, budget_s: float = 15
         if time.time() - t0 > budget_s:
             break
         q = _norm(cache[c]["name"])
-        res = search_ticker(q, hdr) if q else None
+        try:
+            res = search_ticker(q, hdr) if q else None
+            fails = 0
+        except Exception as e:  # noqa: BLE001  - never fail the run over the optional ticker search
+            fails = locals().get("fails", 0) + 1
+            log(f"  search failed for {c}: {e!r}")
+            if fails >= 3:
+                log("  OpenFIGI search unavailable; stopping for this run")
+                break
+            continue
         n += 1
         cache[c]["search_tried"] = SEARCH_V
         if res:
