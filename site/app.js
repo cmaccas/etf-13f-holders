@@ -76,11 +76,12 @@
     list.forEach(x => { if (screenKey(x) === k && x.seen !== latest) { x.seen = latest; hit = true; } });
     if (hit) { saveScreens(list); updateNavBadge(); }
   }
-  const screenHash = sc => sc.type === "compare" ? cmpHash(sc.t, sc.name) : prosHash(sc.mine, sc.t, sc.w, sc.mm);
-  const screenDesc = sc => sc.type === "compare" ? `Compare: ${sc.t.join(", ")}` : sc.mine ? `Prospects for ${sc.mine} vs ${sc.t.join(", ")}` : `Launch prospects vs ${sc.t.join(", ")}`;
+  const screenHash = sc => sc.type === "book" ? "#/book" : sc.type === "compare" ? cmpHash(sc.t, sc.name) : prosHash(sc.mine, sc.t, sc.w, sc.mm);
+  const screenDesc = sc => sc.type === "book" ? `My funds dashboard: ${sc.funds.length} funds (${sc.funds.map(f => f.mine).slice(0, 8).join(", ")}${sc.funds.length > 8 ? "…" : ""})`
+    : sc.type === "compare" ? `Compare: ${sc.t.join(", ")}` : sc.mine ? `Prospects for ${sc.mine} vs ${sc.t.join(", ")}` : `Launch prospects vs ${sc.t.join(", ")}`;
   function alertUrl(sc) {
     const site = location.origin + location.pathname;
-    const spec = { v: 1, type: sc.type, name: sc.name, t: sc.t, ...(sc.mine ? { mine: sc.mine } : {}), ...(sc.w ? { w: sc.w } : {}), ...(sc.mm != null ? { mm: sc.mm } : {}) };
+    const spec = { v: 1, type: sc.type, name: sc.name, t: sc.t, ...(sc.mine ? { mine: sc.mine } : {}), ...(sc.w ? { w: sc.w } : {}), ...(sc.mm != null ? { mm: sc.mm } : {}), ...(sc.funds ? { funds: sc.funds } : {}) };
     const body = `**${sc.name}** · ${screenDesc(sc)}\n\nA report is posted here each time a new quarter of 13F data is published (and a snapshot right after you submit). Close this issue to stop the alert.\n\n[Open this screen on the site](${site}${screenHash(sc)})\n\n\`\`\`json\n${JSON.stringify(spec)}\n\`\`\`\n<!-- etf13f-alert -->`;
     return `https://github.com/${ALERT_REPO}/issues/new?` + new URLSearchParams({ title: `🔔 ${sc.name}`, body, labels: "alert" }).toString();
   }
@@ -1090,8 +1091,9 @@
     drawProspects(mine, ts, files, own);
   }
 
-  function drawProspects(mine, ts, files, own) {
-    const P = INDEX.periods, nP = P.length, j = pst.sel, latest = j === nP - 1;
+  // Prospect scoring shared by the Prospects tab, the My funds dashboard and (mirrored in Python) alerts
+  function scoreGroup(mine, ts, files, own, j, w, hideMM) {
+    const P = INDEX.periods, nP = P.length, latest = j === nP - 1;
     const wallet = new Map(FILERS.map(f => [f[0], f[3]]));  // total ETF value, latest quarter
     const M = new Map();
     const rec = (cik, name) => { let r = M.get(cik); if (!r) M.set(cik, r = { cik, name, comp: ts.map(() => Array(nP).fill(null)), own: Array(nP).fill(null) }); return r; };
@@ -1133,11 +1135,11 @@
                   focus: w ? (compV + ownV) / w * 100 : null, mm: MM_RX.test(r.name), r });
     });
     // score: each part scaled 0..1 across the candidate pool, then weighted
-    const pool = rows.filter(x => x.compV > 0 && !(pst.hideMM && x.mm));
+    const pool = rows.filter(x => x.compV > 0 && !(hideMM && x.mm));
     // size = percentile rank of competitor holdings within this pool (spreads scores across 0..100)
     const sorted = pool.map(x => x.compV).sort((a, b) => a - b);
     const pctRank = v => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < v) lo = m + 1; else hi = m; } return sorted.length > 1 ? lo / (sorted.length - 1) : 1; };
-    const W = pst.w, wsum = W.size + W.mom + W.focus + W.breadth || 1;
+    const W = w, wsum = W.size + W.mom + W.focus + W.breadth || 1;
     rows.forEach(x => {
       const size = x.compV > 0 ? Math.min(1, pctRank(x.compV)) : 0;
       const mom = x.buy == null ? 0.5 : 0.5 + 0.5 * Math.max(-1, Math.min(1, x.buy / Math.max(x.compV, 1)));
@@ -1151,6 +1153,13 @@
       x.score = Math.round(Math.max(0, Math.min(1, sc)) * 100);
       x.parts = { size, mom, focus, breadth };
     });
+    return rows;
+  }
+
+  function drawProspects(mine, ts, files, own) {
+    const P = INDEX.periods, nP = P.length, j = pst.sel, latest = j === nP - 1;
+    const rows = scoreGroup(mine, ts, files, own, j, pst.w, pst.hideMM);
+    const W = pst.w;
     const tk = k => esc(shownTk(ETF[ts[k]]));
     const why = x => {
       const bits = [];
@@ -1247,6 +1256,282 @@
     renderProspects(new URLSearchParams(location.hash.split("?")[1] || "")).then(() => window.scrollTo(0, y));
   }
 
+  // ---------- My funds: upload your ETFs + competitors, get a book-level dashboard
+  // The file is parsed in the browser; nothing is uploaded. The book is stored in this browser.
+  const BOOK_KEY = "etf13f.book";
+  const loadBook = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY) || "null"); } catch (e) { return null; } };
+  const saveBook = b => { try { localStorage.setItem(BOOK_KEY, JSON.stringify(b)); return true; } catch (e) { return false; } };
+  const DEFAULT_W = { size: 45, mom: 25, focus: 20, breadth: 10 };
+  const bst = { sel: null, tab: "prospects" };
+
+  // Minimal .xlsx reader (an .xlsx is a zip of XML files): no external library, no network.
+  async function readXlsx(buf) {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf), td = new TextDecoder();
+    let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error("not an .xlsx file (save it as .xlsx or CSV)");
+    const n = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+    const entries = {};
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true),
+        el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      entries[td.decode(u8.subarray(p + 46, p + 46 + nl))] = { method, csize, off };
+      p += 46 + nl + el + cl;
+    }
+    const read = async name => {
+      const e = entries[name]; if (!e) return null;
+      const start = e.off + 30 + dv.getUint16(e.off + 26, true) + dv.getUint16(e.off + 28, true);
+      const data = u8.subarray(start, start + e.csize);
+      if (e.method === 0) return td.decode(data);
+      if (e.method !== 8 || typeof DecompressionStream === "undefined") throw new Error("this browser can't open .xlsx files; save as CSV instead");
+      return td.decode(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    };
+    const xml = s => new DOMParser().parseFromString(s, "application/xml");
+    const shared = []; const ss = await read("xl/sharedStrings.xml");
+    if (ss) for (const si of xml(ss).getElementsByTagName("si")) shared.push([...si.getElementsByTagName("t")].map(t => t.textContent).join(""));
+    const sheets = Object.keys(entries).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+    if (!sheets.length) throw new Error("no worksheets found");
+    const col = ref => { let c = 0; for (const ch of ref.replace(/\d+/g, "")) c = c * 26 + ch.charCodeAt(0) - 64; return c - 1; };
+    const out = [];
+    for (const [si, name] of sheets.entries()) {
+      const rows = [];
+      for (const r of xml(await read(name)).getElementsByTagName("row")) {
+        const row = [];
+        for (const c of r.getElementsByTagName("c")) {
+          const t = c.getAttribute("t"), v = c.getElementsByTagName("v")[0]?.textContent ?? "";
+          row[col(c.getAttribute("r") || "A")] = t === "s" ? (shared[+v] ?? "") : t === "inlineStr" ? [...c.getElementsByTagName("t")].map(x => x.textContent).join("") : v;
+        }
+        rows.push(Array.from(row, x => x ?? ""));
+      }
+      out.push(...(si === 0 ? rows : rows.slice(1)));  // extra sheets: same layout, skip their header row
+    }
+    return out;
+  }
+  function parseCSV(text) {
+    const delim = (text.split("\n")[0].match(/\t/g) || []).length > (text.split("\n")[0].match(/,/g) || []).length ? "\t" : ",";
+    const rows = []; let row = [], cell = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+      else if (c === '"') q = true;
+      else if (c === delim) { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+      else cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+  // Accepts long (My ETF | Competitor), wide (My ETF | Comp 1 | Comp 2 ...) or ticker lists in a cell.
+  function bookFromRows(rows) {
+    rows = rows.map(r => r.map(c => String(c ?? "").trim())).filter(r => r.some(Boolean));
+    if (!rows.length) return { funds: [], problems: ["The file is empty."] };
+    const H = rows[0].map(h => h.toLowerCase());
+    const looksHeader = H.some(h => /[a-z]{3,}\s|my|our|fund|etf|ticker|comp|peer|group|product/.test(h)) && !H.every(h => ETF[h.toUpperCase()]);
+    let mineCol = 0, groupCol = -1, compCols = [];
+    if (looksHeader) {
+      groupCol = H.findIndex(h => /group|category|bucket|segment|team|strategy|theme/.test(h));
+      const mc = H.findIndex((h, i) => i !== groupCol && /\b(my|our|own|fund|product|etf|ticker)\b/.test(h) && !/comp|peer|rival|vs|bench/.test(h));
+      mineCol = mc >= 0 ? mc : H.findIndex((_, i) => i !== groupCol);
+      compCols = H.map((h, i) => i).filter(i => i !== mineCol && i !== groupCol && (/comp|peer|rival|vs|bench|alt/.test(H[i]) || !H[i] || /^\d+$/.test(H[i]) || true));
+      rows = rows.slice(1);
+    } else compCols = rows[0].map((_, i) => i).filter(i => i > 0);
+    const norm = t => t.toUpperCase().replace(/^\$/, "").replace(/\s+(US|UP|UF)(\s+EQUITY)?$/i, "").replace(/-US$/, "").trim();
+    // "GUNR US Equity" / "$gunr" / "IVV, VOO" / "IVV VOO" all work
+    const split = v => String(v).toUpperCase().replace(/\s+(US|UP|UF)(\s+EQUITY)?\b/g, "").split(/[,;\/|\n]+|\s+/).map(norm).filter(Boolean);
+    const byMine = new Map(), problems = [], unknown = new Set();
+    rows.forEach(r => {
+      const mines = split(r[mineCol] || "");
+      if (!mines.length) return;
+      const comps = compCols.flatMap(i => split(r[i] || ""));
+      mines.forEach(m => {
+        if (!ETF[m]) { unknown.add(m); return; }
+        const f = byMine.get(m) || { mine: m, t: [], group: "" };
+        if (groupCol >= 0 && r[groupCol] && !f.group) f.group = r[groupCol];
+        comps.forEach(c => { if (!ETF[c]) unknown.add(c); else if (c !== m && !f.t.includes(c)) f.t.push(c); });
+        byMine.set(m, f);
+      });
+    });
+    const funds = [...byMine.values()];
+    funds.forEach(f => { if (f.t.length > MAXG) { problems.push(`${f.mine}: kept the first ${MAXG} of ${f.t.length} competitors.`); f.t = f.t.slice(0, MAXG); } });
+    funds.filter(f => !f.t.length).forEach(f => problems.push(`${f.mine}: no recognised competitors.`));
+    if (unknown.size) problems.unshift(`Not found in the ETF universe (check the ticker): ${[...unknown].slice(0, 40).join(", ")}${unknown.size > 40 ? "…" : ""}`);
+    return { funds: funds.filter(f => f.t.length), problems };
+  }
+  function downloadTemplate() {
+    const csv = "Group,My ETF,Competitor\nNatural resources,GUNR,GNR\nNatural resources,GUNR,IGE\nNatural resources,GUNR,XLE\nS&P 500,SPLG,IVV\nS&P 500,SPLG,VOO\n";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "my_etfs_and_competitors_template.csv"; a.click();
+  }
+
+  async function renderBook() {
+    document.title = "My funds · 13F holders";
+    const book = loadBook();
+    const importCard = `<div class="card" id="imp">
+        <h2>${book ? "Replace or update your book" : "Upload your ETFs and their competitors"}</h2>
+        <p class="muted small">Excel (.xlsx) or CSV. One row per pair (<b>My ETF | Competitor</b>), or one row per fund with competitors across columns; an optional <b>Group</b> column groups your funds.
+          The file is read in your browser and never uploaded; your book is kept in this browser.</p>
+        <div class="grp"><label class="btn">Choose file… <input type="file" id="bfile" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
+          <button class="btn" id="btpl">Download template</button><span class="muted small">or paste two columns below (from Excel works too)</span></div>
+        <textarea id="bpaste" rows="4" placeholder="GUNR	GNR&#10;GUNR	IGE&#10;SPLG	IVV, VOO"></textarea>
+        <div class="grp"><button class="btn" id="bparse">Use pasted list</button>${book ? `<label class="chk"><input type="checkbox" id="bmerge"> Add to my current book instead of replacing it</label>` : ""}</div>
+        <div id="bmsg"></div></div>`;
+    if (!book || !book.funds.length) {
+      app.innerHTML = `<h1>My funds</h1><p class="sub">Upload your ETFs and the funds you compete with to get one dashboard for your whole book: holders, flows, share of your competitive set, top prospects and churn, every quarter.</p>${importCard}`;
+      wireImport(null);
+      return;
+    }
+    const ts = [...new Set(book.funds.flatMap(f => [f.mine, ...f.t]))].filter(t => ETF[t]);
+    app.innerHTML = `<h1>${esc(book.name || "My funds")}</h1><p class="muted">Loading ${ts.length} funds…</p>`;
+    let files;
+    try { files = Object.fromEntries(await Promise.all(ts.map(async t => [t, await loadETF(t)]))); if (!FILERS) FILERS = await getJSON("data/filers.json"); }
+    catch (e) { app.innerHTML = `<div class="warn">Couldn't load data for one of your funds.</div>${importCard}`; wireImport(book); return; }
+    if (bst.sel == null || bst.sel >= INDEX.periods.length) bst.sel = INDEX.periods.length - 1;
+    if (book.seen !== INDEX.periods.at(-1)) { book.seen = INDEX.periods.at(-1); saveBook(book); }
+    drawBook(book, files, importCard);
+  }
+
+  function bookCalc(book, files, j) {
+    const P = INDEX.periods, nP = P.length;
+    const funds = book.funds.filter(f => files[f.mine]).map(f => {
+      const own = files[f.mine], comps = f.t.filter(t => files[t]), cf = comps.map(t => files[t]);
+      const T = own.totals[j], Tp = j > 0 ? own.totals[j - 1] : null;
+      const setV = i => own.totals[i].value + cf.reduce((a, d) => a + d.totals[i].value, 0);
+      const share = P.map((_, i) => setV(i) ? own.totals[i].value / setV(i) * 100 : null);
+      let buy = 0, cbuy = 0; const churn = [], wins = [];
+      own.holders.forEach(([cik, name, sh]) => {
+        const a = j > 0 ? sh[j - 1] : null, b = sh[j], px = own.px[j] || 0;
+        if (a != null && b != null) buy += (b - a) * px;
+        if (a > 0 && b != null && b < a) churn.push({ cik, name, fund: f.mine, v: (a - b) * px, what: b === 0 ? "sold out" : `cut ${Math.round(100 * (a - b) / a)}%` });
+        if (b > 0 && a === 0) wins.push({ cik, name, fund: f.mine, v: b * px });
+      });
+      cf.forEach(d => d.holders.forEach(([, , sh]) => { if (j > 0 && sh[j] != null && sh[j - 1] != null) cbuy += (sh[j] - sh[j - 1]) * (d.px[j] || 0); }));
+      const rows = scoreGroup(f.mine, comps, cf, own, j, book.w || DEFAULT_W, true);
+      const opp = rows.filter(x => x.opp && !x.mm).sort((a, b) => b.score - a.score || b.compV - a.compV);
+      const segs = {}; rows.forEach(x => { if (!x.mm) segs[x.seg] = (segs[x.seg] || 0) + 1; });
+      const g5 = (own.g13 || []).filter(g => !g.below && g.role !== "issuer");
+      return { f, own, comps, T, Tp, share, buy: j > 0 ? buy : null, cbuy: j > 0 ? cbuy : null, churn, wins, opp, segs, g5 };
+    });
+    // book-level: your funds vs the unique set of competitors
+    const mineSet = new Set(funds.map(x => x.f.mine)), compSet = new Set(funds.flatMap(x => x.comps).filter(t => !mineSet.has(t)));
+    const yourV = P.map((_, i) => funds.reduce((a, x) => a + x.own.totals[i].value, 0));
+    const compV = P.map((_, i) => [...compSet].reduce((a, t) => a + files[t].totals[i].value, 0));
+    const bookShare = P.map((_, i) => yourV[i] + compV[i] ? yourV[i] / (yourV[i] + compV[i]) * 100 : null);
+    const holders = new Set(); funds.forEach(x => x.own.holders.forEach(([cik, , sh]) => { if ((sh[j] || 0) > 0) holders.add(cik); }));
+    const holdersPrev = new Set(); if (j > 0) funds.forEach(x => x.own.holders.forEach(([cik, , sh]) => { if ((sh[j - 1] || 0) > 0) holdersPrev.add(cik); }));
+    // best pitch per manager across the book (highest-scoring fund for them)
+    const best = new Map();
+    funds.forEach(x => x.opp.forEach(r => { const cur = best.get(r.cik); if (!cur || r.score > cur.r.score) best.set(r.cik, { r, fund: x.f.mine, comps: x.comps, also: cur ? [cur.fund, ...cur.also] : [] }); else cur.also.push(x.f.mine); }));
+    return { funds, yourV, compV, bookShare, holders: holders.size, holdersPrev: holdersPrev.size, compSet,
+             buy: j > 0 ? funds.reduce((a, x) => a + x.buy, 0) : null,
+             prospects: [...best.values()].sort((a, b) => b.r.score - a.r.score || b.r.compV - a.r.compV),
+             churn: funds.flatMap(x => x.churn).sort((a, b) => b.v - a.v), wins: funds.flatMap(x => x.wins).sort((a, b) => b.v - a.v) };
+  }
+
+  function drawBook(book, files, importCard) {
+    const P = INDEX.periods, nP = P.length, j = bst.sel, C = bookCalc(book, files, j);
+    const money = v => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + fmtUSD(Math.abs(v));
+    const pp = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + " pp";
+    const dV = j > 0 ? pct(C.yourV[j], C.yourV[j - 1]) : null, dS = j > 0 && C.bookShare[j - 1] != null ? C.bookShare[j] - C.bookShare[j - 1] : null;
+    const stars = loadStars();
+    const groups = [...new Set(C.funds.map(x => x.f.group || ""))];
+    const fundRow = x => { const dh = x.Tp ? x.T.holders - x.Tp.holders : null, ds = j > 0 && x.share[j - 1] != null ? x.share[j] - x.share[j - 1] : null, top = x.opp[0];
+      const nOpp = x.opp.length, lost = x.churn.reduce((a, c) => a + c.v, 0), nOut = x.churn.filter(c => c.what === "sold out").length;
+      return `<tr><td class="l"><a href="#/${esc(x.f.mine)}"><b>${esc(shownTk(ETF[x.f.mine]))}</b></a> <span class="muted">${esc(ETF[x.f.mine].n)}</span>
+          <div class="muted small">vs ${x.comps.map(t => esc(shownTk(ETF[t]))).join(", ")}</div></td>
+        <td>${fmtN(x.T.holders)}</td><td class="${cls(dh)}">${dh == null ? "–" : (dh > 0 ? "+" : "") + fmtN(dh)}</td><td>${fmtUSD(x.T.value)}</td>
+        <td class="${cls(x.buy)}">${money(x.buy)}</td><td class="${cls(x.cbuy)}">${money(x.cbuy)}</td>
+        <td>${x.share[j] == null ? "–" : x.share[j].toFixed(1) + "%"}</td><td class="${cls(ds)}">${pp(ds)}</td>
+        <td><a href="${prosHash(x.f.mine, x.comps)}">${fmtN(nOpp)}</a></td>
+        <td class="l small">${top ? `${top.only13g ? title(top.name) : `<a href="#/holder/${top.cik}">${title(top.name)}</a>`} <span class="muted">${top.score}</span>` : "–"}</td>
+        <td class="small ${lost ? "down" : ""}">${j > 0 ? `${nOut} out · ${fmtUSD(lost)}` : "–"}</td>
+        <td class="l nowrap small"><a href="${prosHash(x.f.mine, x.comps)}">Prospects</a> · <a href="${cmpHash([x.f.mine, ...x.comps])}">Compare</a> · <button class="linkbtn" data-brm="${esc(x.f.mine)}" title="Remove from book">×</button></td></tr>`; };
+    app.innerHTML = `
+      <h1>${esc(book.name || "My funds")}</h1>
+      <p class="sub">${C.funds.length} of your funds vs ${C.compSet.size} competitors · <label>Quarter <select id="bpsel">${P.map((p, i) => `<option value="${i}" ${i === j ? "selected" : ""}>${p}${i === nP - 1 ? " (latest)" : ""}</option>`).join("")}</select></label>
+        · <button class="linkbtn" id="balert">🔔 Alert me each quarter</button> · <button class="linkbtn" id="bcsv">Download CSV</button> · <a href="#imp">Update book</a></p>
+      <div class="tiles">
+        <div class="tile"><div class="k">Your funds' 13F value</div><div class="v">${fmtUSD(C.yourV[j])}</div><div class="d ${cls(dV)}">${dV == null ? "&nbsp;" : fmtPct(dV) + " vs " + P[j - 1]}</div></div>
+        <div class="tile"><div class="k">Managers holding any of your funds</div><div class="v">${fmtN(C.holders)}</div><div class="d ${cls(C.holders - C.holdersPrev)}">${j > 0 ? ((C.holders - C.holdersPrev >= 0 ? "+" : "") + fmtN(C.holders - C.holdersPrev) + " vs " + P[j - 1]) : "&nbsp;"}</div></div>
+        <div class="tile"><div class="k" title="Change in shares held × this quarter's price, so market moves are excluded">Net 13F buying</div><div class="v ${cls(C.buy)}">${money(C.buy)}</div><div class="d">${j > 0 ? `across ${C.funds.length} funds` : "&nbsp;"}</div></div>
+        <div class="tile"><div class="k">Share of your competitive set</div><div class="v">${C.bookShare[j] == null ? "–" : C.bookShare[j].toFixed(1) + "%"}</div><div class="d ${cls(dS)}">${dS == null ? "&nbsp;" : pp(dS) + " vs " + P[j - 1]}</div></div>
+      </div>
+      <div class="charts">
+        <div class="card chart"><h2>Your funds' 13F value</h2><div id="bc1"></div></div>
+        <div class="card chart"><h2>Share of your competitive set</h2><div id="bc2"></div></div>
+      </div>
+      <div class="card"><h2>Your funds · ${P[j]}</h2>
+        <table class="btable"><thead><tr><th class="l">Fund</th><th>13F holders</th><th>Δ holders</th><th>Value held</th><th>Net buying</th><th title="Net 13F buying in this fund's competitors">Competitors' net buying</th>
+          <th>Share of set</th><th>Δ share</th><th>Opportunities</th><th class="l">Top prospect</th><th>Churn</th><th class="l"></th></tr></thead><tbody>
+          ${groups.map(g => { const xs = C.funds.filter(x => (x.f.group || "") === g).sort((a, b) => b.T.value - a.T.value);
+            return (groups.length > 1 ? `<tr class="grp-row"><td class="l" colspan="12"><b>${esc(g || "Ungrouped")}</b> <span class="muted">· ${xs.length} funds · ${fmtUSD(xs.reduce((a, x) => a + x.T.value, 0))}</span></td></tr>` : "") + xs.map(fundRow).join(""); }).join("")}
+        </tbody></table></div>
+      <div class="card">
+        <div class="seg-f" role="group" aria-label="Book lists">
+          ${[["prospects", "Top prospects across your book", C.prospects.length], ["churn", "Churn watch", C.churn.length], ["wins", "New holders", C.wins.length]]
+            .map(([k, lab, n]) => `<button data-bt="${k}" aria-pressed="${bst.tab === k}">${lab}<span class="n">${fmtN(n)}</span></button>`).join("")}
+        </div>
+        ${bst.tab === "prospects" ? `<p class="muted small">Each manager appears once, under the fund it scores highest for (market makers excluded). Score uses the same weights as the Prospects tab.</p>
+          <table><thead><tr><th></th><th class="l">#</th><th class="l">Manager</th><th class="l">Pitch</th><th>Score</th><th class="l">Segment</th><th>In competitors</th><th class="l">Also fits</th></tr></thead><tbody>
+          ${C.prospects.slice(0, 25).map((p, i) => `<tr class="${stars[p.r.cik] ? "is-star" : "is-opp"}"><td><button class="starbtn" data-bstar="${p.r.cik}" data-name="${esc(p.r.name)}" aria-pressed="${!!stars[p.r.cik]}">${stars[p.r.cik] ? "★" : "☆"}</button></td>
+            <td class="l muted">${i + 1}</td><td class="l">${p.r.only13g ? title(p.r.name) : `<a href="#/holder/${p.r.cik}">${title(p.r.name)}</a>`}${p.r.g13.length ? ' <span class="badge g5">5%+ holder</span>' : ""}</td>
+            <td class="l"><a href="${prosHash(p.fund, p.comps)}"><b>${esc(shownTk(ETF[p.fund]))}</b></a></td><td><b>${p.r.score}</b></td>
+            <td class="l"><span class="seg seg-${p.r.seg}">${SEG[p.r.seg][0]}</span></td><td>${fmtUSD(p.r.compV)}</td>
+            <td class="l small">${[...new Set(p.also)].filter(t => t !== p.fund).slice(0, 4).map(t => esc(shownTk(ETF[t]))).join(", ") || "–"}</td></tr>`).join("") || `<tr><td class="l" colspan="8">No opportunities found.</td></tr>`}
+          </tbody></table>` : ""}
+        ${bst.tab === "churn" ? (j === 0 ? `<p class="muted">Pick a later quarter to see churn.</p>` : `<p class="muted small">Biggest reductions in your funds, ${P[j - 1]} → ${P[j]}, at ${P[j]} prices.</p>
+          <table><thead><tr><th class="l">Manager</th><th class="l">Fund</th><th class="l">Change</th><th>Value</th></tr></thead><tbody>
+          ${C.churn.slice(0, 25).map(c => `<tr><td class="l"><a href="#/holder/${c.cik}">${title(c.name)}</a></td><td class="l"><a href="#/${esc(c.fund)}">${esc(shownTk(ETF[c.fund]))}</a></td><td class="l down">${c.what}</td><td class="down">−${fmtUSD(c.v)}</td></tr>`).join("") || `<tr><td class="l" colspan="4">No reductions.</td></tr>`}
+          </tbody></table>`) : ""}
+        ${bst.tab === "wins" ? (j === 0 ? `<p class="muted">Pick a later quarter to see new holders.</p>` : `<p class="muted small">Managers that started holding one of your funds in ${P[j]}.</p>
+          <table><thead><tr><th class="l">Manager</th><th class="l">Fund</th><th>Value</th></tr></thead><tbody>
+          ${C.wins.slice(0, 25).map(c => `<tr><td class="l"><a href="#/holder/${c.cik}">${title(c.name)}</a></td><td class="l"><a href="#/${esc(c.fund)}">${esc(shownTk(ETF[c.fund]))}</a></td><td class="up">+${fmtUSD(c.v)}</td></tr>`).join("") || `<tr><td class="l" colspan="3">No new holders.</td></tr>`}
+          </tbody></table>`) : ""}
+      </div>
+      ${importCard}`;
+    const pick = i => { bst.sel = i; drawBook(book, files, importCard); };
+    $("#bc1").append(barChart(P, C.yourV, { sel: j, fmt: v => (v ? "$" + fmtShort(v) : "0"), tipFmt: fmtUSD, onPick: pick }));
+    $("#bc2").append(lineChart(P, [{ name: "Your share", color: "var(--s1)", values: C.bookShare }], { sel: j, fmt: v => v.toFixed(0) + "%", tipFmt: v => v == null ? "–" : v.toFixed(1) + "%", onPick: pick }));
+    $("#bpsel").addEventListener("change", e => pick(+e.target.value));
+    app.querySelectorAll("[data-bt]").forEach(b => b.addEventListener("click", () => { bst.tab = b.dataset.bt; drawBook(book, files, importCard); }));
+    app.querySelectorAll("[data-brm]").forEach(b => b.addEventListener("click", () => { book.funds = book.funds.filter(f => f.mine !== b.dataset.brm); saveBook(book); renderBook(); }));
+    app.querySelectorAll("[data-bstar]").forEach(b => b.addEventListener("click", () => {
+      const s = loadStars(), c = b.dataset.bstar; if (s[c]) delete s[c]; else s[c] = { name: b.dataset.name, ts: Date.now(), ctx: "My funds" }; saveStars(s); drawBook(book, files, importCard);
+    }));
+    $("#balert").addEventListener("click", () => window.open(alertUrl({ type: "book", name: book.name || "My funds", t: C.funds.map(x => x.f.mine), funds: C.funds.map(x => ({ mine: x.f.mine, t: x.comps, ...(x.f.group ? { group: x.f.group } : {}) })) }), "_blank", "noopener"));
+    $("#bcsv").addEventListener("click", () => {
+      const head = ["group", "fund", "competitors", "holders", "holders_change", "value", "net_buying", "competitors_net_buying", "share_of_set_pct", "share_change_pp", "opportunities", "top_prospect", "top_prospect_score", "managers_sold_out", "value_lost"];
+      const lines = [head.join(",")].concat(C.funds.map(x => [`"${(x.f.group || "").replace(/"/g, '""')}"`, x.f.mine, `"${x.comps.join(" ")}"`, x.T.holders, x.Tp ? x.T.holders - x.Tp.holders : "", Math.round(x.T.value),
+        x.buy == null ? "" : Math.round(x.buy), x.cbuy == null ? "" : Math.round(x.cbuy), x.share[j] == null ? "" : x.share[j].toFixed(2), j > 0 && x.share[j - 1] != null ? (x.share[j] - x.share[j - 1]).toFixed(2) : "",
+        x.opp.length, `"${x.opp[0] ? x.opp[0].name.replace(/"/g, '""') : ""}"`, x.opp[0] ? x.opp[0].score : "", x.churn.filter(c => c.what === "sold out").length, Math.round(x.churn.reduce((a, c) => a + c.v, 0))].join(",")));
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = `my_funds_${P[j]}.csv`; a.click();
+    });
+    wireImport(book);
+  }
+
+  function wireImport(book) {
+    const msg = html => { $("#bmsg").innerHTML = html; };
+    const apply = parsed => {
+      if (!parsed.funds.length) { msg(`<div class="warn">No funds found. ${parsed.problems.map(esc).join("<br>")}</div>`); return; }
+      const merge = $("#bmerge")?.checked && book;
+      const next = merge ? { ...book, funds: [...book.funds.filter(f => !parsed.funds.some(p => p.mine === f.mine)), ...parsed.funds] }
+        : { name: book?.name || "My funds", funds: parsed.funds, imported: Date.now() };
+      if (!saveBook(next)) { msg(`<div class="warn">Couldn't save: browser storage is off.</div>`); return; }
+      bst.sel = null;
+      renderBook().then(() => { if (parsed.problems.length) { $("#bmsg").innerHTML = `<div class="warn">Imported ${parsed.funds.length} funds. ${parsed.problems.map(esc).join("<br>")}</div>`; } });
+    };
+    $("#btpl").addEventListener("click", downloadTemplate);
+    $("#bparse").addEventListener("click", () => apply(bookFromRows(parseCSV($("#bpaste").value.replace(/\t/g, "\t")))));
+    $("#bfile").addEventListener("change", async e => {
+      const file = e.target.files[0]; if (!file) return;
+      try {
+        let rows;
+        if (/\.xls$/i.test(file.name)) throw new Error("old .xls files aren't supported; save it as .xlsx or CSV");
+        rows = /\.xlsx$/i.test(file.name) ? await readXlsx(await file.arrayBuffer()) : parseCSV(await file.text());
+        apply(bookFromRows(rows));
+      } catch (err) { msg(`<div class="warn">That file couldn't be read: ${esc(err.message)}</div>`); }
+    });
+  }
+
   // ---------- saved screens page
   function renderSaved() {
     document.title = "Saved screens · 13F holders";
@@ -1270,6 +1555,7 @@
         GitHub notifies you by email and in its mobile app. Close the issue to stop an alert.</p>
         <p class="muted small">Reports cover changes in holders, value and flows (compare), and new top prospects, exits from your fund and 5%+ holders (prospects).</p>
       </div>
+      ${(() => { const b = loadBook(); return b && b.funds.length ? `<div class="card"><h2>My funds dashboard</h2><p>${b.funds.length} funds with their competitors · <a href="#/book">Open dashboard →</a>${b.seen && b.seen !== latest ? ` <span class="nbadge">New: ${esc(latest)}</span>` : ""}</p></div>` : ""; })()}
       ${stars ? `<div class="card"><h2>★ Starred prospects</h2><p>${fmtN(stars)} firms starred. They're listed on the <a href="#/prospects">Prospects</a> page.</p></div>` : ""}`;
     app.querySelectorAll("[data-sdel]").forEach(b => b.addEventListener("click", () => { saveScreens(loadScreens().filter(x => x.id !== b.dataset.sdel)); updateNavBadge(); renderSaved(); }));
     $("#sexp").addEventListener("click", () => {
@@ -1302,6 +1588,7 @@
     else if (/^compare\b/i.test(h)) await renderCompare(new URLSearchParams(h.split("?")[1] || ""));
     else if (/^prospects\b/i.test(h)) await renderProspects(new URLSearchParams(h.split("?")[1] || ""));
     else if (/^saved\b/i.test(h)) renderSaved();
+    else if (/^book\b/i.test(h)) await renderBook();
     else if (h) await renderETF(h.toUpperCase()); else renderHome();
     window.scrollTo(0, 0);
   }

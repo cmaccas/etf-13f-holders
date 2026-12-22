@@ -276,6 +276,60 @@ def prospects_report(site: Site, spec: dict) -> str:
     return "\n".join(out)
 
 
+# ----------------------------------------------------------------------------- book (My funds dashboard)
+def book_report(site: Site, spec: dict) -> str:
+    P = site.index["periods"]
+    j = len(P) - 1
+    funds = [f for f in spec.get("funds", []) if f.get("mine") in site.etfs]
+    out = [f"### Your funds · {P[j]} vs {P[j - 1] if j > 0 else '—'}", "",
+           "| Fund | 13F holders | Δ holders | Value held | Net 13F buying | Share of set | Δ share | Opportunities | Top prospect |",
+           "|---|---|---|---|---|---|---|---|---|"]
+    best, churn, wins = {}, [], []
+    tot_v = tot_buy = 0.0
+    for f in funds:
+        comps = [t for t in f.get("t", []) if t in site.etfs and t != f["mine"]]
+        if not comps:
+            continue
+        own = site.etf(f["mine"])
+        cf = [site.etf(t) for t in comps]
+        T, Tp = own["totals"][j], own["totals"][j - 1] if j > 0 else None
+        set_v = lambda i: own["totals"][i]["value"] + sum(d["totals"][i]["value"] for d in cf)  # noqa: E731
+        share = own["totals"][j]["value"] / set_v(j) * 100 if set_v(j) else 0
+        pshare = own["totals"][j - 1]["value"] / set_v(j - 1) * 100 if j > 0 and set_v(j - 1) else None
+        buy, px = 0.0, own["px"][j] or 0
+        for cik, name, sh in own["holders"]:
+            a, b = (sh[j - 1] if j > 0 else None), sh[j]
+            if a is not None and b is not None:
+                buy += (b - a) * px
+            if a and a > 0 and b is not None and b < a:
+                churn.append(((a - b) * px, name, f["mine"], "sold out" if b == 0 else f"cut {100 * (a - b) / a:.0f}%"))
+            if b and b > 0 and a == 0:
+                wins.append((b * px, name, f["mine"]))
+        tot_v += T["value"]
+        tot_buy += buy
+        _, _, _, _, base, top = score_prospects(site, {"type": "prospects", "mine": f["mine"], "t": comps, "w": spec.get("w")}, j)
+        opp = [x for x in base if x["seg"] in OPP]
+        for x in opp:
+            if x["cik"] not in best or x["score"] > best[x["cik"]][0]["score"]:
+                best[x["cik"]] = (x, f["mine"])
+        t0 = top[0] if top else None
+        out.append(f"| **{site.tk(f['mine'])}** vs {', '.join(site.tk(t) for t in comps[:4])}{'…' if len(comps) > 4 else ''} | {T['holders']:,} | "
+                   f"{num(T['holders'] - Tp['holders']) if Tp else '–'} | {usd(T['value'])} | {signed_usd(buy) if j > 0 else '–'} | {share:.1f}% | "
+                   f"{'–' if pshare is None else f'{share - pshare:+.1f} pp'} | {len(opp):,} | {md_name(t0['name']) + f' ({t0["score"]})' if t0 else '–'} |")
+    out += ["", f"**Total:** {usd(tot_v)} held by 13F filers · net 13F buying {signed_usd(tot_buy) if j > 0 else '–'}", ""]
+    if best:
+        out += ["**Top prospects across your book** (each manager under the fund it scores highest for)", "",
+                "| # | Manager | Pitch | Segment | Score |", "|---|---|---|---|---|"]
+        for i, (x, fund) in enumerate(sorted(best.values(), key=lambda v: (-v[0]["score"], -v[0]["comp"]))[:12], 1):
+            out.append(f"| {i} | {md_name(x['name'])} | {site.tk(fund)} | {SEG[x['seg']]} | {x['score']} |")
+        out.append("")
+    if churn:
+        out += ["**Churn watch**", ""] + [f"- {md_name(n)}: {what} of {site.tk(t)} ({usd(v)})" for v, n, t, what in sorted(churn, reverse=True)[:8]] + [""]
+    if wins:
+        out += ["**New holders of your funds**", ""] + [f"- {md_name(n)} → {site.tk(t)} ({usd(v)})" for v, n, t in sorted(wins, reverse=True)[:8]] + [""]
+    return "\n".join(out)
+
+
 # ----------------------------------------------------------------------------- GitHub
 class GH:
     def __init__(self, repo):
@@ -306,13 +360,15 @@ def parse_spec(body: str):
         spec = json.loads(m.group(1))
     except json.JSONDecodeError:
         return None
+    if spec.get("type") == "book":
+        return spec if spec.get("funds") else None
     return spec if spec.get("type") in ("compare", "prospects") and spec.get("t") else None
 
 
 def report(site: Site, spec: dict, kind: str) -> str:
     P = site.index["periods"]
-    body = compare_report(site, spec) if spec["type"] == "compare" else prospects_report(site, spec)
-    h = ("#/compare?t=" + ",".join(spec["t"])) if spec["type"] == "compare" else \
+    body = {"compare": compare_report, "prospects": prospects_report, "book": book_report}[spec["type"]](site, spec)
+    h = "#/book" if spec["type"] == "book" else ("#/compare?t=" + ",".join(spec["t"])) if spec["type"] == "compare" else \
         ("#/prospects?" + (f"mine={spec['mine']}&" if spec.get("mine") else "") + "t=" + ",".join(spec["t"]))
     lead = {"snapshot": f"✅ **Alert is on.** Here's the current snapshot (13F data through **{P[-1]}**). You'll get a new report here each time a new quarter is published.",
             "quarter": f"📬 **New 13F quarter: {P[-1]}.** Here's what changed for **{spec.get('name', 'this screen')}**."}[kind]

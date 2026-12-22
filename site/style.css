@@ -168,3 +168,12 @@ tr.dim td, .pill.dim { opacity: .6; }
 .nbadge { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 9px; background: var(--s4); color: #1a1a1a; vertical-align: 1px; }
 .nowrap { white-space: nowrap; }
 label.btn { display: inline-block; }
+/* My funds */
+#bpaste { width: 100%; margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: 13px ui-monospace, Menlo, monospace; }
+.linkbtn { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0; font: inherit; }
+.linkbtn:hover { text-decoration: underline; }
+tr.grp-row td { background: var(--bg); }
+.btable td { vertical-align: top; }
+td.nowrap, th.nowrap { white-space: nowrap; }
+.btable td:first-child { min-width: 250px; }
+.btable td:nth-child(10) { min-width: 150px; }

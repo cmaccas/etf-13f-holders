@@ -95,6 +95,25 @@ The build writes one compact `issuer/<slug>.json` per issuer (about 2 MB for iSh
 filers report (e.g. "ISHARES TR"). White-label trusts such as Tidal or ETF Series Solutions
 are never used as the issuer, so those funds stay in "Other" (about 1% of value).
 
+### My funds dashboard (`#/book`)
+
+Upload an Excel (.xlsx) or CSV of your ETFs and their competitors, or paste two columns. One
+row per pair (*My ETF | Competitor*) and one row per fund with competitors across columns both
+work, an optional *Group* column groups your funds, and tickers like "GUNR US Equity", "$gunr"
+or "IVV, VOO" in one cell are understood. Unknown tickers are listed. The file is parsed in the
+browser by a small built-in .xlsx reader (no external library, nothing uploaded), and the book is
+stored in the browser. The dashboard shows:
+
+- **Headline numbers:** your funds' 13F value, managers holding any of them, net 13F buying, and
+  your share of the competitive set (your funds vs the unique set of competitors), with trends.
+- **A per-fund table, grouped:** holders, value, net buying vs competitors' net buying, share of
+  the set and its change, number of opportunities, top prospect and churn, with links into each
+  fund's Prospects and Compare views.
+- **Book-wide lists:** top prospects (each manager once, under the fund it scores highest for,
+  using the same scoring as the Prospects tab), a churn watch and new holders.
+- **🔔 One alert for the whole book.** Its quarterly report covers per-fund changes, top prospects,
+  churn and wins. Plus CSV export.
+
 ### Saved screens and quarterly alerts (`#/saved`)
 
 Compare groups and prospect screens can be saved by name, including prospect weights and the
